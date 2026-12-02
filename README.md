@@ -6,12 +6,14 @@
 
 ## Tải và cài đặt
 
-Tải bộ cài Windows x64 tại [GitHub Releases](https://github.com/VanDung279206/Teleportation-Cam/releases/latest). Không cần cài Python. Repo riêng tư: bạn cần đăng nhập tài khoản được cấp quyền để tải.
+Tải bộ cài Windows x64 tại [GitHub Releases](https://github.com/VanDung279206/Teleportation-Cam/releases/latest). Không cần cài Python.
 
 1. Cài ứng dụng, mở icon **AnimeCam FX**.
 2. Bấm **Bật camera**, rời khung hình và giữ camera cố định để tự chụp nền.
 3. Quay lại, đưa hai ngón tay lên trán và giữ khoảng 0,5 giây. Hạ tay trước khi làm lại.
 4. Để dùng hiệu ứng trong cuộc gọi, cài [OBS Studio](https://obsproject.com/), bật **camera ảo** trong AnimeCam rồi chọn **OBS Virtual Camera** trong ứng dụng gọi video.
+
+Bấm **Xem nền** trong thẻ **Camera** để kiểm tra ảnh nền trước khi phát. Ảnh cập nhật khi chụp lại và được xóa khỏi bộ nhớ khi dừng camera.
 
 | Phím | Thao tác |
 | --- | --- |
@@ -19,6 +21,8 @@ Tải bộ cài Windows x64 tại [GitHub Releases](https://github.com/VanDung27
 | F10 | Ẩn ngay bằng ảnh nền đã chụp |
 | F8 | Hiện ngay, bỏ qua hiệu ứng và âm thanh |
 | Ctrl+B | Chụp nền thủ công sau 3 giây |
+
+Các phím trên dùng khi cửa sổ AnimeCam đang được chọn. Để điều khiển khi đang ở ứng dụng khác, vào **Cài đặt → Phím tắt ngoài ứng dụng** và chọn một tổ hợp. Ví dụ, chọn **Ctrl+Shift** để dùng **Ctrl+Shift+F8/F9/F10** khi camera đang chạy. Nếu Windows báo một phím bị trùng, chọn tổ hợp khác.
 
 Khi ẩn hoàn toàn, cả khung hình là ảnh nền đã lưu nên cảnh phòng đứng yên. Âm thanh hiệu ứng phát trên máy; camera ảo chỉ truyền hình. Muốn người trong cuộc gọi nghe tiếng hiệu ứng, cần chia sẻ âm thanh máy hoặc dùng thiết bị âm thanh ảo.
 
@@ -56,7 +60,7 @@ Bước thiết lập tải mô hình từ Google MediaPipe, kiểm tra SHA-256 
 .\scripts\build-installer.ps1
 ```
 
-Bộ cài được tạo trong `dist/`. Payload chỉ gồm EXE và thư viện, mô hình, tài nguyên cần thiết; không kèm môi trường phát triển, script chạy hay tài liệu hướng dẫn. Bản phát hành trên GitHub dùng tên `TeleportationCam-Setup-0.4.0.exe`; đó là cùng bộ cài được script tạo dưới tên `AnimeCamFX-Setup-0.4.0.exe`.
+Bộ cài được tạo trong `dist/`. Payload gồm EXE, thư viện, mô hình và tài nguyên cần thiết. Bộ cài trên GitHub có tên `TeleportationCam-Setup-<phiên-bản>.exe`, tương ứng với tệp `AnimeCamFX-Setup-<phiên-bản>.exe` do script tạo.
 
 Các probe sau mở thiết bị thật, chỉ ghi thông số và không lưu ảnh/video. Chạy từng lệnh riêng để tránh tranh webcam:
 

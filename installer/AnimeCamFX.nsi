@@ -13,7 +13,7 @@ Unicode true
   !error "OUTPUT is required"
 !endif
 !ifndef APP_VERSION
-  !define APP_VERSION "0.4.0"
+  !define APP_VERSION "0.4.1"
 !endif
 
 Name "AnimeCam FX"

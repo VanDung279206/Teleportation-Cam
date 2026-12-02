@@ -1,5 +1,10 @@
 # Các phiên bản
 
+## 0.4.1
+
+- Mở ảnh nền đã chụp bằng nút **Xem nền** trong thẻ Camera.
+- Thêm phím tắt Windows tùy chọn để ẩn, hiện hoặc dịch chuyển khi đang thao tác ở ứng dụng khác.
+
 ## 0.4.0
 
 - Tự chụp nền chịu được dao động sáng nhẹ và nhiễu, vẫn chặn người và chuyển động.
