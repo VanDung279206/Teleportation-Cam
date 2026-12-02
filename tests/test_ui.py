@@ -99,7 +99,7 @@ def test_output_starts_once_and_receives_processed_frames():
     frame = np.zeros((120, 160, 3), np.uint8)
     packet = SimpleNamespace(frame=frame, output=frame, fps=30, inference_ms=1, latency_ms=2,
                              state="VISIBLE", gesture="Test", score=0, progress=0, background="Test",
-                             background_ready=False, warning="", virtual=True, frames_sent=1)
+                             background_ready=False, warning="", virtual=True, frames_sent=1, saved_background=None)
     window.worker = SimpleNamespace(command=commands.append, take_packet=lambda: packet)
     window.start_output()
     window.start_output()
@@ -145,3 +145,40 @@ def test_shared_camera_mode_does_not_renegotiate_physical_size_and_idle_ui_opens
     assert not opened
     window.close()
     app.processEvents()
+
+
+def test_background_window_shows_only_saved_image_and_clears_when_invalidated():
+    from types import SimpleNamespace
+    import numpy as np
+
+    from animecam.pipeline import Packet
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(persist=False)
+    frame = np.full((120, 160, 3), 200, np.uint8)
+    saved = np.full_like(frame, 40)
+    saved[:, -1] = 70
+    packet = Packet(frame, frame, 30, 1, 2, "VISIBLE", "", 0, 0, "", True, "", False, 0, saved)
+    window.worker = SimpleNamespace(take_packet=lambda: packet)
+    try:
+        assert not window.view_background_button.isEnabled()
+        window._poll()
+        window.view_background_button.click()
+        assert window.background_window.isVisible()
+        assert window.background_view.image.pixelColor(0, 0).red() == 70  # mirrored saved image
+        assert window.video.image.pixelColor(0, 0).red() == 200
+
+        packet.saved_background = np.full_like(frame, 80)
+        window._poll()
+        assert window.background_view.image.pixelColor(0, 0).red() == 80
+
+        packet.saved_background = None
+        packet.background_ready = False
+        window._poll()
+        assert window.background_view.image.isNull()
+        assert not window.background_window.isVisible()
+        assert not window.view_background_button.isEnabled()
+    finally:
+        window.worker = None
+        window.close()
+        app.processEvents()

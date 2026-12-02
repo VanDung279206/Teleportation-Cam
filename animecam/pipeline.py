@@ -39,6 +39,7 @@ class Packet:
     warning: str
     virtual: bool
     frames_sent: int
+    saved_background: np.ndarray | None = None
 
 
 class Pipeline(QThread):
@@ -265,6 +266,8 @@ class Pipeline(QThread):
                     effect.state.value, f"{status.label} • {observation.reason}",
                     status.progress, status.score, background.status, background.image is not None,
                     background.warning, virtual.active, virtual.frames_sent,
+                    # Background replaces the array on capture and never edits it in place.
+                    saved_background=background.image,
                 )
                 with self._lock:
                     self._packet = packet

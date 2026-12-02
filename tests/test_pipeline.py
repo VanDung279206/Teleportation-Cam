@@ -117,6 +117,7 @@ def test_hide_now_sends_only_background_and_never_adds_raw_debug_inset(monkeypat
     worker.run()
     packet = worker.take_packet()
     assert packet.state == "HIDDEN" and packet.virtual
+    np.testing.assert_array_equal(packet.saved_background, bg)
     np.testing.assert_array_equal(delivered[0], bg)
     np.testing.assert_array_equal(packet.output, bg)
     np.testing.assert_array_equal(packet.frame, bg)

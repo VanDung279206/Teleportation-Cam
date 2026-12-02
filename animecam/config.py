@@ -25,6 +25,7 @@ class Settings:
     sound_file: str = ""
     auto_background: bool = True
     close_to_tray: bool = True
+    hotkey_preset: str = ""
     glow: float = 0.7
     disappear_seconds: float = 0.5
     appear_seconds: float = 0.35

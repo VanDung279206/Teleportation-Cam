@@ -15,6 +15,7 @@ from animecam import __version__
 from animecam.pipeline import Pipeline
 from animecam.sound import SoundPlayer
 from animecam.desktop import startup_enabled, set_startup, validated_request
+from animecam.hotkeys import EFFECT_KEYS, PRESETS, EffectHotkeys
 
 
 FONT_FAMILY = "Calibri"
@@ -102,15 +103,18 @@ def card(title, caption=None):
 
 
 class VideoView(QWidget):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, empty_message="Bật camera để xem trước"):
         super().__init__(parent)
         self.image = QImage()
+        self.empty_message = empty_message
         self.setMinimumSize(256, 144)
 
-    def set_frame(self, bgr):
+    def set_frame(self, bgr, mirror=False):
         h, w = bgr.shape[:2]
         # QImage must own its memory beyond the lifetime of a worker packet.
         self.image = QImage(bgr.data, w, h, bgr.strides[0], QImage.Format.Format_BGR888).copy()
+        if mirror:
+            self.image = self.image.mirrored(True, False)
         self.update()
 
     def clear(self):
@@ -126,7 +130,7 @@ class VideoView(QWidget):
             painter.drawImage(self.rect().adjusted(x, y, -x, -y), self.image)
             return
         painter.setPen(QColor("#b0b0b0"))
-        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Bật camera để xem trước")
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.empty_message)
 
 
 class OutputWindow(QDialog):
@@ -160,13 +164,23 @@ class MainWindow(QMainWindow):
         self.sound = SoundPlayer(on_error=self.audio_error.emit)
         self.audio_error.connect(self._error)
         self.output_window = OutputWindow(self)
+        self.saved_background = None
+        self.background_window = QDialog(self)
+        self.background_window.setWindowTitle("Nền đã chụp")
+        self.background_window.resize(660, 430)
+        background_layout = QVBoxLayout(self.background_window)
+        self.background_view = VideoView(empty_message="Chưa có ảnh nền")
+        background_layout.addWidget(self.background_view, 1)
+        background_layout.addWidget(button("Đóng", self.background_window.close), alignment=Qt.AlignmentFlag.AlignRight)
+        self.hotkeys = EffectHotkeys(QApplication.instance(), self._command)
         self._build()
         self._setup_tray()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._poll)
         self.timer.start(16)
-        for key, command in (("F8", "restore"), ("F9", "trigger"), ("F10", "hide"), ("Ctrl+B", "capture")):
+        for key, command in (*EFFECT_KEYS, ("Ctrl+B", "capture")):
             shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setAutoRepeat(False)
             shortcut.activated.connect(lambda c=command: self._command(c))
 
     def _load(self):
@@ -322,7 +336,12 @@ class MainWindow(QMainWindow):
         background_hint = ("Rời khung hình 2 giây, giữ camera cố định."
                            if self.settings.auto_background else "Bấm chụp rồi rời khung hình trong 3 giây.")
         self.background_label = label(background_hint, "muted", True)
-        cl.addWidget(self.background_label)
+        background_row = QHBoxLayout()
+        background_row.addWidget(self.background_label, 1)
+        self.view_background_button = button("Xem nền", self._show_background)
+        self.view_background_button.setEnabled(False)
+        background_row.addWidget(self.view_background_button)
+        cl.addLayout(background_row)
         add_tab("Camera", camera_card)
         effect_card, el = card("Hiệu ứng")
         self.enabled = QCheckBox("Bật dịch chuyển")
@@ -419,6 +438,17 @@ class MainWindow(QMainWindow):
         self.close_to_tray.toggled.connect(lambda v: self._change(close_to_tray=v))
         dl.addWidget(self.close_to_tray)
         dl.addWidget(label("Camera vẫn chạy khi thu xuống khay. Bấm Thoát để dừng.", "muted", True))
+        dl.addWidget(label("Phím tắt ngoài ứng dụng", "section"))
+        self.hotkey_combo = QComboBox()
+        self.hotkey_combo.addItem("Tắt", "")
+        for preset in PRESETS:
+            self.hotkey_combo.addItem(f"{preset} + F8, F9, F10", preset)
+        self.hotkey_combo.setCurrentIndex(max(0, self.hotkey_combo.findData(self.settings.hotkey_preset)))
+        self.hotkey_combo.setEnabled(self.hotkeys.supported)
+        self.hotkey_combo.currentIndexChanged.connect(self._hotkey_preset_changed)
+        dl.addWidget(self.hotkey_combo)
+        self.hotkey_status = label("", "muted", True)
+        dl.addWidget(self.hotkey_status)
         dl.addWidget(label(f"Phiên bản {__version__}", "muted"))
         add_tab("Cài đặt", desktop_card)
         body.addWidget(self.tabs)
@@ -509,6 +539,7 @@ class MainWindow(QMainWindow):
 
     def _stop_camera(self):
         if self.worker is not None:
+            self.hotkeys.clear()
             self.worker.stop()
             self.camera_button.setEnabled(False)
 
@@ -564,11 +595,39 @@ class MainWindow(QMainWindow):
             self.state_label.setText("Camera đang tắt")
         if self.tray is not None:
             self.tray.setToolTip("AnimeCam FX • webcam đang chạy" if running else "AnimeCam FX • webcam đang tắt")
+        self._sync_hotkeys(running)
+
+    def _hotkey_preset_changed(self):
+        self._change(hotkey_preset=self.hotkey_combo.currentData())
+        self._sync_hotkeys(self.worker is not None and self.camera_button.isEnabled() and not self._closing)
+
+    def _sync_hotkeys(self, running):
+        preset = self.hotkey_combo.currentData()
+        self.hotkeys.clear()
+        if not self.hotkeys.supported:
+            message = "Tính năng chỉ có trên Windows."
+        elif not preset:
+            message = ""
+        elif not running:
+            message = "Phím tắt có hiệu lực khi bật camera."
+        else:
+            conflict = self.hotkeys.register(preset)
+            message = (f"Không đăng ký được {conflict}. Hãy chọn tổ hợp khác." if conflict
+                       else f"{preset}+F8 hiện ngay · F9 dịch chuyển · F10 ẩn ngay.")
+            if conflict:
+                self.status.setText(message)
+        self.hotkey_status.setText(message)
+
+    def _show_background(self):
+        if self.saved_background is not None:
+            self.background_view.set_frame(self.saved_background, mirror=self.settings.mirror)
+            self.background_window.show()
+            self.background_window.raise_()
+            self.background_window.activateWindow()
 
     def _toggle_camera(self):
         if self.worker is not None:
-            self.worker.stop()
-            self.camera_button.setEnabled(False)
+            self._stop_camera()
             self.status.setText("Đang dừng và giải phóng camera…")
             return
         self.worker = Pipeline(self.settings, self)
@@ -620,6 +679,10 @@ class MainWindow(QMainWindow):
         self.metrics.setText("")
         self.video.clear()
         self.output_window.video.clear()
+        self.saved_background = None
+        self.background_view.clear()
+        self.background_window.close()
+        self.view_background_button.setEnabled(False)
         self.progress.setValue(0)
         self.gesture_label.setText("Đang chờ camera")
         self.background_label.setText("Bật camera để chụp nền mới.")
@@ -649,6 +712,14 @@ class MainWindow(QMainWindow):
         self.score_label.setText(f"{packet.score * 100:.0f}%")
         self.progress.setValue(round(packet.progress * 100))
         self.background_label.setText(packet.background)
+        if self.saved_background is not packet.saved_background:
+            self.saved_background = packet.saved_background
+            self.view_background_button.setEnabled(self.saved_background is not None)
+            if self.saved_background is None:
+                self.background_view.clear()
+                self.background_window.close()
+            elif self.background_window.isVisible():
+                self.background_view.set_frame(self.saved_background, mirror=self.settings.mirror)
         self.capture_button.setText("Chụp lại nền trống" if packet.background_ready else "Chụp nền trống")
         self.warning.setText(packet.warning)
         if packet.virtual:
@@ -670,11 +741,14 @@ class MainWindow(QMainWindow):
         if self.has_tray and self.settings.close_to_tray and not self._quitting:
             self.hide()
             self.output_window.hide()
+            self.background_window.hide()
             if not self._tray_hint_shown:
                 self.tray.showMessage("AnimeCam FX vẫn đang chạy", "Bấm biểu tượng ở khay hệ thống để mở lại. Chọn Thoát để dừng camera.")
                 self._tray_hint_shown = True
             event.ignore()
             return
+        self.hotkeys.clear()
+        self.background_window.close()
         if self.worker is not None and self.worker.isRunning():
             self._closing = True
             self.worker.stop()
