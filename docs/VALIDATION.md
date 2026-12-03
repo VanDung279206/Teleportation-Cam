@@ -1,3 +1,13 @@
+# Kiểm tra phiên bản 0.5.0
+
+Đã kiểm tra trên Windows 11 x64.
+
+- 75 bài kiểm thử Python đạt. Ruff đạt.
+- Camera ảo được đăng ký bằng thành phần cài trong Program Files và xuất hiện trong danh sách của Windows. Phép thử qua Camera Frame Server nhận đúng NV12 1280×720, kiểm tra dấu thời gian, yêu cầu lấy hình, khung đen khi xóa ảnh hoặc ảnh quá hạn, và trạng thái chờ sau khi đóng bộ đọc.
+- Chrome nhận **Teleportation Cam (Windows Virtual Camera)** và truyền hình qua hai đầu WebRTC cục bộ. Đầu nhận thấy hình mẫu sáng khi hiện và ảnh nền khi ẩn. Khi đóng kết nối, camera ảo hết yêu cầu hình. Phép thử dùng ảnh mẫu, không mở webcam vật lý.
+- Một bộ đọc Windows DirectShow cũng nhận đúng cả hình mẫu và ảnh nền ở 1280×720.
+- Chưa nghiệm thu cuộc gọi trên dịch vụ Google Meet và Zoom, cũng như thao tác cử chỉ với người thật ở phía nhận.
+
 # Kiểm tra phiên bản 0.4.0
 
 Đã kiểm tra trên Windows 11 x64, Python 3.12. Không dùng các kết quả dưới đây để suy ra mọi loại webcam hoặc phần mềm gọi video đều tương thích.

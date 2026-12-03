@@ -11,7 +11,17 @@ Tải bộ cài Windows x64 tại [GitHub Releases](https://github.com/VanDung27
 1. Cài ứng dụng, mở icon **AnimeCam FX**.
 2. Bấm **Bật camera**, rời khung hình và giữ camera cố định để tự chụp nền.
 3. Quay lại, đưa hai ngón tay lên trán và giữ khoảng 0,5 giây. Hạ tay trước khi làm lại.
-4. Để dùng hiệu ứng trong cuộc gọi, cài [OBS Studio](https://obsproject.com/), bật **camera ảo** trong AnimeCam rồi chọn **OBS Virtual Camera** trong ứng dụng gọi video.
+
+## Dùng trong cuộc gọi
+
+Trên Windows 11 x64, giữ mục **Camera ảo Teleportation Cam** trong bộ cài và chấp nhận yêu cầu quyền quản trị của Windows. Mở AnimeCam FX, bấm **Bật camera ảo**, rồi chọn **Teleportation Cam (Windows Virtual Camera)** trong danh sách camera của ứng dụng gọi video.
+
+- Camera ảo xuất video 720p với tối đa 30 khung hình/giây. Khi phần mềm gọi bắt đầu lấy hình, AnimeCam tự bật webcam ở chế độ dùng chung. Webcam do cuộc gọi bật sẽ tự dừng khi không còn ứng dụng nào lấy hình. Webcam bật thủ công tiếp tục chạy đến khi bạn dừng.
+- Muốn camera ảo sẵn sàng ngay sau khi mở AnimeCam, bật **Cài đặt → Sẵn sàng khi mở ứng dụng**. Có thể dùng cùng **Khởi động cùng Windows** để chạy trong khay hệ thống. Chọn **Thoát** sẽ gỡ camera ảo khỏi danh sách thiết bị của phiên hiện tại.
+- Trên Windows 10 hoặc khi dùng chế độ **Tương thích**, chọn **Cài đặt → OBS Virtual Camera** rồi dùng camera ảo của [OBS Studio](https://obsproject.com/).
+- Để gỡ phần đăng ký camera Windows, vào **Ứng dụng đã cài đặt** và gỡ **Teleportation Cam - Windows Virtual Camera**. Thành phần này được cài cho máy, còn AnimeCam FX được cài riêng theo tài khoản.
+
+## Điều khiển hiệu ứng
 
 Bấm **Xem nền** trong thẻ **Camera** để kiểm tra ảnh nền trước khi phát. Ảnh cập nhật khi chụp lại và được xóa khỏi bộ nhớ khi dừng camera.
 
@@ -36,7 +46,7 @@ Tự chụp nền chờ cảnh không có người ổn định khoảng 2 giây
 
 ## Chạy từ mã nguồn
 
-Cần Windows 10/11 x64, Python 3.12 và Visual Studio C++ x64 Build Tools kèm Windows SDK. Công cụ C++ chỉ cần trên máy phát triển để build thành phần camera dùng chung.
+Cần Windows 10/11 x64, Python 3.12 và Visual Studio C++ x64 Build Tools kèm Windows SDK 10.0.22000 trở lên để biên dịch các thành phần camera. Để thử camera ảo trên Windows 11 từ mã nguồn, cài thành phần camera bằng bộ cài đã build trước.
 
 ```powershell
 .\scripts\setup.ps1
@@ -58,9 +68,13 @@ Bước thiết lập tải mô hình từ Google MediaPipe, kiểm tra SHA-256 
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m ruff check animecam tests tools scripts main.py launcher.py
 .\scripts\build-installer.ps1
+.\scripts\verify-windows-virtual-camera.ps1
+.\artifacts\native\verify_windows_virtual_camera.exe --registered
 ```
 
 Bộ cài được tạo trong `dist/`. Payload gồm EXE, thư viện, mô hình và tài nguyên cần thiết. Bộ cài trên GitHub có tên `TeleportationCam-Setup-<phiên-bản>.exe`, tương ứng với tệp `AnimeCamFX-Setup-<phiên-bản>.exe` do script tạo.
+
+Hai lệnh kiểm tra camera ảo dùng hình tổng hợp, không mở webcam vật lý. Lệnh có `--registered` kiểm tra thiết bị qua Windows Camera Frame Server và cần thành phần camera Windows đã được cài.
 
 Các probe sau mở thiết bị thật, chỉ ghi thông số và không lưu ảnh/video. Chạy từng lệnh riêng để tránh tranh webcam:
 

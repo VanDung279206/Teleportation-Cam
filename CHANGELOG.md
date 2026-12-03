@@ -1,5 +1,11 @@
 # Các phiên bản
 
+## 0.5.0
+
+- Tích hợp camera ảo Teleportation Cam cho Windows 11, xuất hình đã xử lý ở 720p mà không cần OBS.
+- Webcam có thể tự bật khi ứng dụng khác lấy hình và tự dừng khi luồng kết thúc.
+- Thêm tùy chọn bật sẵn camera ảo khi mở AnimeCam FX. Vẫn có thể chọn OBS trong Cài đặt.
+
 ## 0.4.1
 
 - Mở ảnh nền đã chụp bằng nút **Xem nền** trong thẻ Camera.
