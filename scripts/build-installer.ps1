@@ -19,6 +19,10 @@ if (-not $Makensis) {
     }
 }
 $output = Join-Path (Get-Location) "dist\AnimeCamFX-Setup-$version.exe"
-& $Makensis /INPUTCHARSET UTF8 "/DPAYLOAD=$payload" "/DSOURCE_EXE=$payloadName.exe" "/DOUTPUT=$output" "/DAPP_VERSION=$version" installer\AnimeCamFX.nsi
+$sourceSetup = Join-Path (Get-Location) 'artifacts\native\install-virtual-camera.exe'
+$sourceDll = Join-Path (Get-Location) 'artifacts\native\virtual_camera_source.dll'
+& $Makensis /INPUTCHARSET UTF8 "/DSOURCE_SETUP=$sourceSetup" "/DSOURCE_DLL=$sourceDll" "/DAPP_VERSION=$version" installer\virtual-camera-source.nsi
+if ($LASTEXITCODE -ne 0) { throw 'Camera component compilation failed.' }
+& $Makensis /INPUTCHARSET UTF8 "/DPAYLOAD=$payload" "/DSOURCE_EXE=$payloadName.exe" "/DOUTPUT=$output" "/DAPP_VERSION=$version" "/DCAMERA_SETUP=$sourceSetup" installer\AnimeCamFX.nsi
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
 Write-Host "Installer ready: $output"

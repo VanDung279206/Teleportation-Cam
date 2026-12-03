@@ -2,6 +2,7 @@ Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "WinVer.nsh"
 
 !ifndef PAYLOAD
   !error "PAYLOAD is required"
@@ -13,7 +14,7 @@ Unicode true
   !error "OUTPUT is required"
 !endif
 !ifndef APP_VERSION
-  !define APP_VERSION "0.4.1"
+  !error "APP_VERSION is required"
 !endif
 
 Name "AnimeCam FX"
@@ -46,11 +47,6 @@ VIAddVersionKey /LANG=1066 "LegalCopyright" "AnimeCam FX project"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Vietnamese"
-
-Function .onInit
-  SetShellVarContext current
-  SetRegView 64
-FunctionEnd
 
 Function ValidateInstallDirectory
   ${GetFileName} "$INSTDIR" $0
@@ -117,6 +113,30 @@ Section "Ứng dụng và biểu tượng Start Menu" SEC_APP
   CreateShortCut "$SMPROGRAMS\AnimeCam FX\Gỡ cài đặt.lnk" "$INSTDIR\Uninstall.exe"
 SectionEnd
 
+Section "Camera ảo Teleportation Cam (Windows 11)" SEC_VCAM
+  ${IfNot} ${AtLeastBuild} 22000
+    Goto source_done
+  ${EndIf}
+  InitPluginsDir
+  File /oname=$PLUGINSDIR\InstallTeleportationCamera.exe "${CAMERA_SETUP}"
+  ClearErrors
+  ExecShellWait "runas" "$PLUGINSDIR\InstallTeleportationCamera.exe" "" SW_HIDE $0
+  ${If} ${Errors}
+  ${OrIf} $0 != 0
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Chưa cài được camera ảo Teleportation Cam. Bạn có thể chạy lại bộ cài hoặc chọn OBS Virtual Camera trong ứng dụng." /SD IDOK
+  ${EndIf}
+  source_done:
+SectionEnd
+
+Function .onInit
+  SetShellVarContext current
+  SetRegView 64
+  ${IfNot} ${AtLeastBuild} 22000
+    SectionSetFlags ${SEC_VCAM} 0
+    SectionSetText ${SEC_VCAM} ""
+  ${EndIf}
+FunctionEnd
+
 Section "Biểu tượng AnimeCam FX trên Desktop" SEC_DESKTOP
   CreateShortCut "$DESKTOP\AnimeCam FX.lnk" "$INSTDIR\AnimeCamFX.exe" "" "$INSTDIR\AnimeCamFX.exe"
 SectionEnd
@@ -127,6 +147,7 @@ SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_APP} "Cài ứng dụng độc lập, mô hình AI, âm thanh và trình gỡ cài đặt. Không cần Python trên máy đích."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_VCAM} "Thêm camera để dùng trực tiếp trong ứng dụng gọi video. Windows sẽ yêu cầu quyền quản trị."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_DESKTOP} "Bấm đúp biểu tượng để mở giao diện. Webcam chưa bật cho đến khi bạn yêu cầu."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_STARTUP} "Chạy ứng dụng ở khay hệ thống khi đăng nhập Windows. Không tự bật webcam."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END

@@ -32,7 +32,8 @@ datas += collect_data_files("mediapipe", excludes=["**/test*", "**/__pycache__/*
 a = Analysis(
     [str(root / "launcher.py")], pathex=[str(root)],
     binaries=[*collect_dynamic_libs("mediapipe"),
-              (str(root / "artifacts/native/shared_camera.dll"), "native")], datas=datas,
+              (str(root / "artifacts/native/shared_camera.dll"), "native"),
+              (str(root / "artifacts/native/virtual_camera_output.dll"), "native")], datas=datas,
     hiddenimports=["pyvirtualcam._native_windows_obs"],
     hookspath=[], hooksconfig={"matplotlib": {"backends": ["Agg"]}}, runtime_hooks=[],
     excludes=["tensorflow", "torch", "IPython", "pytest", "tools", "tests", "tkinter"],

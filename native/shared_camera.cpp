@@ -146,8 +146,17 @@ extern "C" __declspec(dllexport) HRESULT ac_open(int index, void** handle) {
         hr = MFEnumDeviceSources(attributes.Get(), &devices, &count);
         if (FAILED(hr)) return hr;
         ComPtr<IMFActivate> chosen;
-        if (static_cast<UINT32>(index) < count) chosen = devices[index];
-        for (UINT32 i = 0; i < count; ++i) devices[i]->Release();
+        for (UINT32 i = 0; i < count; ++i) {
+            wchar_t* name = nullptr;
+            UINT32 length = 0;
+            devices[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &length);
+            const bool ownCamera = name && (_wcsicmp(name, L"Teleportation Cam (Windows Virtual Camera)") == 0 ||
+                                            _wcsicmp(name, L"Teleportation Cam Windows Virtual Camera") == 0 ||
+                                            _wcsicmp(name, L"Teleportation Cam") == 0);
+            CoTaskMemFree(name);
+            if (!ownCamera && index-- == 0) chosen = devices[i];
+            devices[i]->Release();
+        }
         CoTaskMemFree(devices);
         if (!chosen) return MF_E_NOT_FOUND;
         // Essential difference from OpenCV MSMF's default controlling mode.
