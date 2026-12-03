@@ -16,6 +16,7 @@ from animecam.pipeline import Pipeline
 from animecam.sound import SoundPlayer
 from animecam.desktop import startup_enabled, set_startup, validated_request
 from animecam.hotkeys import EFFECT_KEYS, PRESETS, EffectHotkeys
+from animecam.windows_output import WindowsCameraOutput, supported as windows_camera_supported
 
 
 FONT_FAMILY = "Calibri"
@@ -161,6 +162,10 @@ class MainWindow(QMainWindow):
         self.tray = None
         self._tray_hint_shown = False
         self._virtual_requested = False
+        self.windows_output = WindowsCameraOutput()
+        self._auto_camera = False
+        self._last_demand = False
+        self._retry_on_release = False
         self.sound = SoundPlayer(on_error=self.audio_error.emit)
         self.audio_error.connect(self._error)
         self.output_window = OutputWindow(self)
@@ -178,6 +183,10 @@ class MainWindow(QMainWindow):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._poll)
         self.timer.start(16)
+        self.output_timer = QTimer(self, interval=150)
+        self.output_timer.timeout.connect(self._poll_windows_output)
+        if desktop_mode and self.settings.virtual_on_launch and self._native_selected():
+            QTimer.singleShot(0, self._arm_windows_output)
         for key, command in (*EFFECT_KEYS, ("Ctrl+B", "capture")):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.setAutoRepeat(False)
@@ -213,7 +222,6 @@ class MainWindow(QMainWindow):
         self.camera_button = button("Bật camera", self._toggle_camera, "primary")
         header.addWidget(self.camera_button)
         self.virtual_button = button("Bật camera ảo", self._toggle_virtual)
-        self.virtual_button.setToolTip("Cần OBS Studio. Chọn OBS Virtual Camera trong ứng dụng gọi video.\nKhông bật camera ảo trong OBS cùng lúc.")
         header.addWidget(self.virtual_button)
         header.addStretch()
         header.addWidget(button("Trợ giúp", self._help, "quiet"))
@@ -428,6 +436,18 @@ class MainWindow(QMainWindow):
         self.virtual_label = label("Camera ảo đang tắt", "muted", True)
         vl.addWidget(self.virtual_label)
         desktop_card, dl = card("Cài đặt")
+        dl.addWidget(label("Camera ảo", "section"))
+        self.output_backend = QComboBox()
+        if windows_camera_supported():
+            self.output_backend.addItem("Teleportation Cam", "windows")
+        self.output_backend.addItem("OBS Virtual Camera", "obs")
+        self.output_backend.setCurrentIndex(max(0, self.output_backend.findData(self.settings.virtual_backend)))
+        self.output_backend.currentIndexChanged.connect(self._output_backend_changed)
+        dl.addWidget(self.output_backend)
+        self.output_on_launch = QCheckBox("Sẵn sàng khi mở ứng dụng")
+        self.output_on_launch.setChecked(self.settings.virtual_on_launch)
+        self.output_on_launch.toggled.connect(lambda enabled: self._change(virtual_on_launch=enabled))
+        dl.addWidget(self.output_on_launch)
         self.startup = QCheckBox("Khởi động cùng Windows")
         self.startup.setToolTip("Chạy ở khay hệ thống, không tự bật camera")
         self.startup.setChecked(startup_enabled())
@@ -537,8 +557,10 @@ class MainWindow(QMainWindow):
                 self.startup.setChecked(not enabled)
             self._error(f"Không đổi được tùy chọn khởi động cùng Windows: {exc}")
 
-    def _stop_camera(self):
+    def _stop_camera(self, *, restart_on_request=False):
+        self._retry_on_release = restart_on_request
         if self.worker is not None:
+            self.windows_output.set_forwarding(False)
             self.hotkeys.clear()
             self.worker.stop()
             self.camera_button.setEnabled(False)
@@ -561,6 +583,10 @@ class MainWindow(QMainWindow):
     def start_output(self):
         if self._closing:
             return
+        if self._native_selected():
+            if self._arm_windows_output() and self.worker is None:
+                self._toggle_camera()
+            return
         if self.worker is None:
             self._toggle_camera()
         if not self.virtual_button.property("active") and not self._virtual_requested:
@@ -581,7 +607,7 @@ class MainWindow(QMainWindow):
 
     def _set_running(self, running):
         self.camera_combo.setEnabled(not running)
-        self.camera_mode.setEnabled(not running)
+        self.camera_mode.setEnabled(not running and not self.windows_output.active)
         self.resolution.setEnabled(not running and self.settings.camera_mode == "compatibility")
         self.fps_spin.setEnabled(not running and self.settings.camera_mode == "compatibility")
         self.capture_button.setEnabled(running)
@@ -589,7 +615,7 @@ class MainWindow(QMainWindow):
         self.teleport_button.setEnabled(running)
         self.restore_button.setEnabled(running)
         self.hide_button.setEnabled(running)
-        self.virtual_button.setEnabled(running)
+        self._sync_output_controls()
         self.camera_button.setText("Tắt camera" if running else "Bật camera")
         if not running:
             self.state_label.setText("Camera đang tắt")
@@ -630,7 +656,8 @@ class MainWindow(QMainWindow):
             self._stop_camera()
             self.status.setText("Đang dừng và giải phóng camera…")
             return
-        self.worker = Pipeline(self.settings, self)
+        self.windows_output.set_forwarding(True)
+        self.worker = Pipeline(self.settings, self, frame_sink=self.windows_output.send)
         self.worker.error.connect(self._error)
         self.worker.notice.connect(self.status.setText)
         self.worker.virtual_status.connect(self._virtual_status)
@@ -650,16 +677,94 @@ class MainWindow(QMainWindow):
             self.worker.command(command)
 
     def _toggle_virtual(self):
+        if self._native_selected():
+            if self.windows_output.active:
+                self._disarm_windows_output()
+            else:
+                self._arm_windows_output()
+            return
         active = self.virtual_button.property("active") or False
+        self._virtual_requested = not active
+        self._sync_output_controls()
         self.virtual_button.setEnabled(False)
         self._command("virtual_stop" if active else "virtual_start")
 
     def _virtual_status(self, active, message):
         self._virtual_requested = False
         self.virtual_button.setProperty("active", active)
+        self._sync_output_controls()
+        if not self._native_selected():
+            self.virtual_label.setText(message)
+
+    def _native_selected(self):
+        return self.output_backend.currentData() == "windows"
+
+    def _output_backend_changed(self):
+        self._change(virtual_backend=self.output_backend.currentData())
+        self.virtual_label.setText("Camera ảo đang tắt")
+        self._sync_output_controls()
+
+    def _sync_output_controls(self):
+        native = self._native_selected()
+        active = self.windows_output.active if native else bool(self.virtual_button.property("active"))
+        self.output_backend.setEnabled(not active and not self._virtual_requested)
+        self.output_on_launch.setEnabled(native)
+        self.virtual_button.setToolTip(
+            "Chọn Teleportation Cam trong cuộc gọi." if native
+            else "Chọn OBS Virtual Camera trong cuộc gọi.")
         self.virtual_button.setText("Tắt camera ảo" if active else "Bật camera ảo")
-        self.virtual_button.setEnabled(self.worker is not None and not self._closing)
-        self.virtual_label.setText(message)
+        self.virtual_button.setEnabled(not self._closing and (native or self.worker is not None))
+
+    def _arm_windows_output(self):
+        if self._closing or not self._native_selected():
+            return False
+        if self.windows_output.active:
+            return True
+        if self.settings.camera_mode != "shared":
+            self._error("Chọn Camera → Chế độ → Dùng chung để dùng Teleportation Cam.")
+            return False
+        try:
+            self.windows_output.start()
+        except RuntimeError as exc:
+            self._error(str(exc))
+            return False
+        self.windows_output.set_forwarding(self.worker is not None and self.camera_button.isEnabled())
+        self.camera_mode.setEnabled(False)
+        self.virtual_label.setText("Chọn Teleportation Cam trong cuộc gọi")
+        self._sync_output_controls()
+        self.output_timer.start()
+        return True
+
+    def _disarm_windows_output(self):
+        self.output_timer.stop()
+        self.windows_output.close()
+        self._last_demand = False
+        if self._auto_camera:
+            self._stop_camera()
+        self._auto_camera = False
+        self.camera_mode.setEnabled(self.worker is None and not self._closing)
+        self.virtual_label.setText("Camera ảo đang tắt")
+        self._sync_output_controls()
+
+    def _poll_windows_output(self):
+        try:
+            demand = self.windows_output.demand()
+        except RuntimeError as exc:
+            self._disarm_windows_output()
+            self._error(str(exc))
+            return
+        if demand == self._last_demand:
+            return
+        self._last_demand = demand
+        if demand:
+            self.virtual_label.setText("Teleportation Cam đang truyền hình")
+            if self.worker is None:
+                self._auto_camera = True
+                self._toggle_camera()
+        else:
+            self.virtual_label.setText("Teleportation Cam đang chờ cuộc gọi")
+            if self._auto_camera:
+                self._stop_camera(restart_on_request=True)
 
     def _error(self, message):
         self._virtual_requested = False
@@ -672,6 +777,8 @@ class MainWindow(QMainWindow):
             return
         self.worker.deleteLater()
         self.worker = None
+        self._auto_camera = False
+        self.windows_output.set_forwarding(False)
         self._virtual_requested = False
         self._set_running(False)
         self.camera_button.setEnabled(True)
@@ -690,6 +797,10 @@ class MainWindow(QMainWindow):
             self.status.setText("Đã nhả webcam cho ứng dụng khác.")
         if self._closing:
             self.close()
+        elif self._retry_on_release and self.windows_output.active and self._last_demand:
+            self._retry_on_release = False
+            self._auto_camera = True
+            self._toggle_camera()
 
     def _poll(self):
         if self.worker is None:
@@ -731,7 +842,8 @@ class MainWindow(QMainWindow):
         dialog.setText("1. Bật camera, rời khung hình để tự chụp nền.\n\n"
             "2. Đưa hai ngón tay lên trán, giữ 0,5 giây để dịch chuyển. Hạ tay trước khi làm lại.\n\n"
             "F9: dịch chuyển · F10: ẩn ngay · F8: hiện ngay.\n\n"
-            "Cuộc gọi: cài OBS Studio, bật camera ảo tại đây rồi chọn OBS Virtual Camera trong cuộc gọi.\n\n"
+            "Cuộc gọi: bật camera ảo tại đây rồi chọn Teleportation Cam trong cuộc gọi. "
+            "Có thể chọn OBS Virtual Camera trong thẻ Cài đặt.\n\n"
             "Camera ảo chỉ truyền hình. Muốn chia sẻ tiếng hiệu ứng, bật chia sẻ âm thanh máy.")
         dialog.setStandardButtons(QMessageBox.StandardButton.Ok)
         dialog.button(QMessageBox.StandardButton.Ok).setText("Đã hiểu")
@@ -748,6 +860,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self.hotkeys.clear()
+        self._disarm_windows_output()
         self.background_window.close()
         if self.worker is not None and self.worker.isRunning():
             self._closing = True

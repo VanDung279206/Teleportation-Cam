@@ -26,7 +26,7 @@ def test_controls_update_real_settings_and_camera_controls_are_guarded():
     assert window.settings.appear_seconds == 0.9
     assert window.settings.segmentation_every == 2
     assert not window.settings.enabled and not window.settings.mirror
-    assert not window.virtual_button.isEnabled()
+    assert window.virtual_button.isEnabled() == window._native_selected()
     assert not window.capture_button.isEnabled()
     assert not window.hide_button.isEnabled()
     window.close()
@@ -95,6 +95,7 @@ def test_output_starts_once_and_receives_processed_frames():
 
     app = QApplication.instance() or QApplication([])
     window = MainWindow(persist=False)
+    window.output_backend.setCurrentIndex(window.output_backend.findData("obs"))
     commands = []
     frame = np.zeros((120, 160, 3), np.uint8)
     packet = SimpleNamespace(frame=frame, output=frame, fps=30, inference_ms=1, latency_ms=2,
@@ -127,6 +128,43 @@ def test_startup_checkbox_is_explicit_and_uses_the_windows_integration(monkeypat
     assert writes == [True, False]
     window.close()
     app.processEvents()
+
+
+def test_windows_output_arms_without_camera_and_releases_automatic_capture(monkeypatch):
+    from types import SimpleNamespace
+
+    import animecam.ui as module
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(module, "windows_camera_supported", lambda: True)
+    window = MainWindow(persist=False)
+    output = window.windows_output
+    demand = False
+    events = []
+
+    def toggle():
+        events.append("start")
+        window.worker = SimpleNamespace(stop=lambda: events.append("stop"))
+
+    monkeypatch.setattr(window, "_toggle_camera", toggle)
+    monkeypatch.setattr(output, "start", lambda: setattr(output, "_handle", 1))
+    monkeypatch.setattr(output, "demand", lambda: demand)
+    monkeypatch.setattr(output, "close", lambda: setattr(output, "_handle", None))
+    monkeypatch.setattr(output, "set_forwarding", lambda enabled: None)
+    try:
+        window.virtual_button.click()
+        assert output.active and window.worker is None and not events
+        demand = True
+        window._poll_windows_output()
+        window._poll_windows_output()
+        assert events == ["start"]
+        demand = False
+        window._poll_windows_output()
+        assert events == ["start", "stop"]
+    finally:
+        window.worker = None
+        window.close()
+        app.processEvents()
 
 
 def test_shared_camera_mode_does_not_renegotiate_physical_size_and_idle_ui_opens_no_camera(monkeypatch):

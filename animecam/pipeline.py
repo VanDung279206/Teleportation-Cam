@@ -48,7 +48,8 @@ class Pipeline(QThread):
     virtual_status = Signal(bool, str)
     return_sound = Signal()
 
-    def __init__(self, settings: Settings, parent=None, effect_factory: Callable[[], Effect] = InstantTransmission):
+    def __init__(self, settings: Settings, parent=None, effect_factory: Callable[[], Effect] = InstantTransmission,
+                 *, frame_sink=None):
         super().__init__(parent)
         self._settings = settings
         self._lock = threading.Lock()
@@ -56,6 +57,7 @@ class Pipeline(QThread):
         self._commands = queue.Queue(maxsize=16)
         self._packet = None
         self._effect_factory = effect_factory
+        self._frame_sink = frame_sink
 
     def configure(self, **changes):
         with self._lock:
@@ -238,6 +240,8 @@ class Pipeline(QThread):
                 output = effect.render(frame, mask, background.image, now, settings)
                 if settings.mirror:
                     output = cv2.flip(output, 1)
+                if self._frame_sink is not None:
+                    self._frame_sink(output)
                 if virtual.active:
                     try:
                         virtual.send(output)

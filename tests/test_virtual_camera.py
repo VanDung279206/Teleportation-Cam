@@ -54,3 +54,15 @@ def test_backend_failure_and_wrong_frame_are_reported():
     with pytest.raises(ValueError, match="BGR uint8"):
         output.send(np.zeros((20, 30, 3), np.uint8))
     output.stop()
+
+
+def test_windows_output_packs_nv12_with_letterbox():
+    import cv2
+
+    from animecam.windows_output import HEIGHT, WIDTH, nv12_frame
+
+    bgr = np.full((480, 640, 3), (210, 60, 20), np.uint8)
+    nv12 = nv12_frame(bgr).reshape((HEIGHT * 3 // 2, WIDTH))
+    decoded = cv2.cvtColor(nv12, cv2.COLOR_YUV2BGR_NV12)
+    np.testing.assert_allclose(decoded[HEIGHT // 2, WIDTH // 2], bgr[0, 0], atol=2)
+    np.testing.assert_array_equal(decoded[:, 0], 0)
