@@ -34,15 +34,19 @@ Bấm **Xem nền** trong thẻ **Camera** để kiểm tra ảnh nền trước
 
 Các phím trên dùng khi cửa sổ AnimeCam đang được chọn. Để điều khiển khi đang ở ứng dụng khác, vào **Cài đặt → Phím tắt ngoài ứng dụng** và chọn một tổ hợp. Ví dụ, chọn **Ctrl+Shift** để dùng **Ctrl+Shift+F8/F9/F10** khi camera đang chạy. Nếu Windows báo một phím bị trùng, chọn tổ hợp khác.
 
-Khi ẩn hoàn toàn, cả khung hình là ảnh nền đã lưu nên cảnh phòng đứng yên. Âm thanh hiệu ứng phát trên máy; camera ảo chỉ truyền hình. Muốn người trong cuộc gọi nghe tiếng hiệu ứng, cần chia sẻ âm thanh máy hoặc dùng thiết bị âm thanh ảo.
+Khi ẩn hoàn toàn, camera ảo chỉ gửi hình tạo từ ảnh nền đã lưu. Âm thanh hiệu ứng phát trên máy. Muốn người trong cuộc gọi nghe tiếng hiệu ứng, cần chia sẻ âm thanh máy hoặc dùng thiết bị âm thanh ảo.
 
 ## Camera và tự chụp nền
 
 Mặc định **Camera → Chế độ → Dùng chung (Windows)**: ứng dụng đọc qua Windows Frame Server, không điều khiển lại thông số phần cứng. Ứng dụng khác vẫn có thể đọc camera thật nếu driver hỗ trợ. Camera thật chỉ cho hình gốc; hiệu ứng được gửi qua camera ảo.
 
+Trong chế độ **Dùng chung**, chọn **Thiết bị** theo tên và bấm **Làm mới** sau khi thêm webcam. Ứng dụng nhớ thiết bị đã chọn và tự nối lại khi Windows nhận ra thiết bị đó. Nếu cắm sang cổng USB khác và Windows cấp định danh mới, chọn lại webcam. Khi mất kết nối trong lúc đang ẩn, nền trống vẫn được truyền. Hãy chụp lại nền sau khi hiện lại.
+
 Chế độ dùng chung giữ độ phân giải và tốc độ hình Windows đang dùng. Nếu camera không hỗ trợ, chọn **Tương thích**; chế độ này có thể chiếm riêng webcam. Bấm **Tắt camera** để nhả webcam. Ứng dụng không tự chuyển sang chế độ chiếm riêng khi dùng chung thất bại.
 
 Tự chụp nền chờ cảnh không có người ổn định khoảng 2 giây, chịu được dao động sáng nhẹ và nhiễu cảm biến. Sau khi đã chụp, nền không tự bị ghi đè. Bấm **Chờ chụp nền mới** khi muốn chụp lại. Camera chuyển động, hình quá tối/sáng hoặc thay đổi ánh sáng lớn vẫn cần đợi ổn định.
+
+**Camera → Nền thích nghi ánh sáng** chỉnh nhẹ độ sáng toàn ảnh trong lúc ẩn khi nhiều vùng nền cùng sáng lên hoặc tối đi. Khi phần nền nhìn thấy quá ít hay cảnh đổi mạnh, ứng dụng giữ mức sáng đã có. **Xem nền** vẫn hiển thị ảnh chụp gốc.
 
 ## Chạy từ mã nguồn
 

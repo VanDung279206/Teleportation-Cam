@@ -1,5 +1,15 @@
 # Các phiên bản
 
+## 0.5.2
+
+- Nền trống khi đang ẩn có thể sáng hoặc tối dần theo thay đổi ánh sáng nhẹ. Hình ẩn hoàn toàn vẫn được tạo từ ảnh nền đã chụp.
+- Tắt **Nền thích nghi ánh sáng** trong thẻ Camera để giữ nguyên độ sáng ảnh nền.
+
+## 0.5.1
+
+- Hiện tên webcam trong chế độ Dùng chung. Nút **Làm mới** cập nhật danh sách thiết bị.
+- Nhớ webcam theo định danh Windows và tự nối lại đúng thiết bị. Nếu đang ẩn, hình xuất vẫn giữ nền trống khi mất kết nối và khi webcam hoạt động lại.
+
 ## 0.5.0
 
 - Tích hợp camera ảo Teleportation Cam cho Windows 11, xuất hình đã xử lý ở 720p mà không cần OBS.

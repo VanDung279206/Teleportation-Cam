@@ -1,3 +1,15 @@
+# Kiểm tra phiên bản 0.5.2
+
+- Kiểm thử mẫu mô phỏng sáng và tối dần, che nền, đổi ánh sáng cục bộ, dịch camera, mất hình và chụp nền mới.
+- Kiểm thử pipeline kiểm tra hai đường xuất Windows và OBS bằng ảnh mẫu. Khi ẩn hoàn toàn, mọi điểm ảnh được tính từ nền đã lưu với cùng một mức chỉnh sáng. Ảnh nền gốc được giữ nguyên cho **Xem nền**.
+- Chưa thử thay đổi ánh sáng trong cuộc gọi thực tế.
+
+# Kiểm tra phiên bản 0.5.1
+
+- Windows liệt kê Integrated Webcam và đọc được 12 khung 1280×720 qua định danh thiết bị. Media Foundation trả lỗi khi thử định danh không tồn tại.
+- Kiểm thử tự động mô phỏng đổi thứ tự, mất kết nối và kết nối lại. Cả đầu ra Windows lẫn OBS chỉ nhận nền đã lưu khi webcam bị ngắt rồi hoạt động lại trong lúc đang ẩn.
+- Chưa thử rút và cắm lại webcam USB thật.
+
 # Kiểm tra phiên bản 0.5.0
 
 Đã kiểm tra trên Windows 11 x64.
