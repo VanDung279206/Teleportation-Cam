@@ -10,6 +10,8 @@ def resource_root() -> Path:
 @dataclass(frozen=True)
 class Settings:
     camera_index: int = 0
+    camera_device_id: str = ""
+    camera_device_name: str = ""
     camera_mode: str = "shared"
     virtual_backend: str = ""
     virtual_on_launch: bool = False

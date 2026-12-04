@@ -12,6 +12,7 @@
 #include <vector>
 #include <chrono>
 #include <cstring>
+#include <string>
 
 using Microsoft::WRL::ComPtr;
 struct State {
@@ -125,8 +126,72 @@ struct Session {
     }
 };
 
-extern "C" __declspec(dllexport) HRESULT ac_open(int index, void** handle) {
-    if (!handle || index < 0) return E_INVALIDARG;
+struct Device {
+    ComPtr<IMFActivate> source;
+    std::wstring name;
+    std::wstring link;
+};
+
+static std::wstring attribute(IMFAttributes* attributes, REFGUID key) {
+    wchar_t* value = nullptr;
+    UINT32 length = 0;
+    if (FAILED(attributes->GetAllocatedString(key, &value, &length))) return {};
+    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> holder(value, CoTaskMemFree);
+    return std::wstring(value, length);
+}
+
+static HRESULT listDevices(std::vector<Device>& found) {
+    ComPtr<IMFAttributes> filter;
+    HRESULT hr = MFCreateAttributes(&filter, 1);
+    if (FAILED(hr)) return hr;
+    hr = filter->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID);
+    if (FAILED(hr)) return hr;
+    struct Activations {
+        IMFActivate** values = nullptr;
+        UINT32 count = 0;
+        ~Activations() {
+            for (UINT32 i = 0; i < count; ++i) values[i]->Release();
+            CoTaskMemFree(values);
+        }
+    } devices;
+    hr = MFEnumDeviceSources(filter.Get(), &devices.values, &devices.count);
+    if (FAILED(hr)) return hr;
+    for (UINT32 i = 0; i < devices.count; ++i) {
+        auto* device = devices.values[i];
+        const auto name = attribute(device, MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME);
+        constexpr wchar_t virtualName[] = L"Teleportation Cam";
+        constexpr wchar_t virtualPrefix[] = L"Teleportation Cam (";
+        if (_wcsicmp(name.c_str(), virtualName) == 0 ||
+            _wcsnicmp(name.c_str(), virtualPrefix, _countof(virtualPrefix) - 1) == 0 ||
+            _wcsicmp(name.c_str(), L"Teleportation Cam Windows Virtual Camera") == 0) continue;
+        auto link = attribute(device, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK);
+        if (!link.empty()) found.push_back({ComPtr<IMFActivate>(device), name, std::move(link)});
+    }
+    return S_OK;
+}
+
+using DeviceVisitor = void (*)(const wchar_t*, const wchar_t*);
+
+extern "C" __declspec(dllexport) HRESULT ac_list(DeviceVisitor visit) {
+    if (!visit) return E_INVALIDARG;
+    try {
+        Session runtime;
+        HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        if (FAILED(hr) && hr != RPC_E_CHANGED_MODE) return hr;
+        runtime.com = SUCCEEDED(hr);
+        hr = MFStartup(MF_VERSION);
+        if (FAILED(hr)) return hr;
+        runtime.mf = true;
+        std::vector<Device> devices;
+        hr = listDevices(devices);
+        if (FAILED(hr)) return hr;
+        for (const auto& device : devices) visit(device.link.c_str(), device.name.c_str());
+        return S_OK;
+    } catch (...) { return E_OUTOFMEMORY; }
+}
+
+static HRESULT openDevice(int index, const wchar_t* link, void** handle) {
+    if (!handle || (!link && index < 0)) return E_INVALIDARG;
     *handle = nullptr;
     try {
         auto session = std::make_unique<Session>();
@@ -136,28 +201,16 @@ extern "C" __declspec(dllexport) HRESULT ac_open(int index, void** handle) {
         hr = MFStartup(MF_VERSION);
         if (FAILED(hr)) return hr;
         session->mf = true;
-        ComPtr<IMFAttributes> attributes;
-        hr = MFCreateAttributes(&attributes, 3);
-        if (FAILED(hr)) return hr;
-        hr = attributes->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID);
-        if (FAILED(hr)) return hr;
-        IMFActivate** devices = nullptr;
-        UINT32 count = 0;
-        hr = MFEnumDeviceSources(attributes.Get(), &devices, &count);
+        std::vector<Device> devices;
+        hr = listDevices(devices);
         if (FAILED(hr)) return hr;
         ComPtr<IMFActivate> chosen;
-        for (UINT32 i = 0; i < count; ++i) {
-            wchar_t* name = nullptr;
-            UINT32 length = 0;
-            devices[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &length);
-            const bool ownCamera = name && (_wcsicmp(name, L"Teleportation Cam (Windows Virtual Camera)") == 0 ||
-                                            _wcsicmp(name, L"Teleportation Cam Windows Virtual Camera") == 0 ||
-                                            _wcsicmp(name, L"Teleportation Cam") == 0);
-            CoTaskMemFree(name);
-            if (!ownCamera && index-- == 0) chosen = devices[i];
-            devices[i]->Release();
+        for (const auto& device : devices) {
+            if (link ? _wcsicmp(link, device.link.c_str()) == 0 : index-- == 0) {
+                chosen = device.source;
+                break;
+            }
         }
-        CoTaskMemFree(devices);
         if (!chosen) return MF_E_NOT_FOUND;
         // Essential difference from OpenCV MSMF's default controlling mode.
         hr = chosen->SetUINT32(MF_DEVSOURCE_ATTRIBUTE_FRAMESERVER_SHARE_MODE, 1);
@@ -165,7 +218,7 @@ extern "C" __declspec(dllexport) HRESULT ac_open(int index, void** handle) {
         hr = chosen->ActivateObject(IID_PPV_ARGS(&session->source));
         if (FAILED(hr)) return hr;
         auto callback = Microsoft::WRL::Make<Callback>(session->state);
-        attributes.Reset();
+        ComPtr<IMFAttributes> attributes;
         hr = MFCreateAttributes(&attributes, 2);
         if (FAILED(hr)) return hr;
         hr = attributes->SetUnknown(MF_SOURCE_READER_ASYNC_CALLBACK, callback.Get());
@@ -202,6 +255,15 @@ extern "C" __declspec(dllexport) HRESULT ac_open(int index, void** handle) {
         *handle = session.release();
         return S_OK;
     } catch (...) { return E_OUTOFMEMORY; }
+}
+
+extern "C" __declspec(dllexport) HRESULT ac_open(int index, void** handle) {
+    return openDevice(index, nullptr, handle);
+}
+
+extern "C" __declspec(dllexport) HRESULT ac_open_device(const wchar_t* link, void** handle) {
+    if (!link || !*link) return E_INVALIDARG;
+    return openDevice(0, link, handle);
 }
 
 // S_OK = copied, S_FALSE = timed out, 2 = caller needs larger buffer.

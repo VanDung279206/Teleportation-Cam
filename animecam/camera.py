@@ -6,6 +6,11 @@ import time
 import cv2
 
 from animecam.config import Settings
+from animecam.shared_camera import CameraMissing
+
+
+SHARED_STALL_SECONDS = 3
+RECONNECT_DELAYS = (0.5, 1, 2, 3)
 
 
 class Camera:
@@ -17,6 +22,7 @@ class Camera:
         self._stop = threading.Event()
         self._latest = None
         self._sequence = 0
+        self.connection = (False, 0)  # reconnecting, session generation
         self.error = ""
         self.backend = ""
 
@@ -27,10 +33,15 @@ class Camera:
             self._thread.start()
             # Wait for a real first frame. A successful handle alone does not
             # prove this driver supports shared streaming.
-            first = self.next_frame(0, timeout=12)
-            if first is None:
+            with self._condition:
+                self._condition.wait_for(
+                    lambda: self._latest is not None or self.connection[0] or self.error, timeout=12,
+                )
+                ready = self._latest is not None or self.connection[0]
+                error = self.error
+            if not ready:
                 self.close()
-                raise RuntimeError("Camera dùng chung chưa truyền hình. Hãy thử chế độ Tương thích.")
+                raise RuntimeError(error or "Camera dùng chung chưa truyền hình. Hãy thử chế độ Tương thích.")
             return
         # DirectShow avoids the slow MSMF mode negotiation common on Windows.
         backends = [cv2.CAP_DSHOW, cv2.CAP_MSMF] if os.name == "nt" else [cv2.CAP_ANY]
@@ -52,8 +63,10 @@ class Camera:
         self._thread = threading.Thread(target=self._read, name="webcam-reader", daemon=True)
         self._thread.start()
 
-    def _publish(self, frame):
+    def _publish(self, frame, *, new_session=False):
         with self._condition:
+            if new_session:
+                self.connection = (False, self.connection[1] + 1)
             self._sequence += 1
             self._latest = (self._sequence, time.monotonic(), frame)
             self._condition.notify_all()
@@ -61,23 +74,40 @@ class Camera:
     def _read_shared(self):
         from animecam.shared_camera import SharedCamera
 
-        camera = SharedCamera(self.settings.camera_index)
-        try:
-            camera.open()
-            last_frame = time.monotonic()
-            while not self._stop.is_set():
-                frame = camera.read()
-                if frame is not None:
-                    self._publish(frame)
-                    last_frame = time.monotonic()
-                elif time.monotonic() - last_frame > 6:
-                    raise RuntimeError("Camera dùng chung không truyền hình. Hãy thử chế độ Tương thích.")
-        except Exception as exc:
-            self.error = str(exc)
-        finally:
-            camera.close()
-            with self._condition:
-                self._condition.notify_all()
+        identifier = self.settings.camera_device_id
+        delay_index = 0
+        while not self._stop.is_set():
+            camera = SharedCamera(identifier or self.settings.camera_index)
+            first = True
+            try:
+                camera.open()
+                last_frame = time.monotonic()
+                while not self._stop.is_set():
+                    frame = camera.read()
+                    if frame is not None:
+                        self._publish(frame, new_session=first)
+                        first = False
+                        delay_index = 0
+                        last_frame = time.monotonic()
+                    elif time.monotonic() - last_frame > SHARED_STALL_SECONDS:
+                        raise RuntimeError("Camera dùng chung không truyền hình. Hãy thử chế độ Tương thích.")
+            except Exception as exc:
+                with self._condition:
+                    waiting, generation = self.connection
+                    retry = bool(identifier) and (waiting or generation > 0 or isinstance(exc, CameraMissing))
+                    self._latest = None
+                    if retry:
+                        self.connection = (True, generation)
+                    else:
+                        self.error = str(exc)
+                    self._condition.notify_all()
+                if not retry:
+                    return
+            finally:
+                camera.close()
+            if self._stop.wait(RECONNECT_DELAYS[delay_index]):
+                return
+            delay_index = min(delay_index + 1, len(RECONNECT_DELAYS) - 1)
 
     def _read(self):
         failures = 0
@@ -100,15 +130,18 @@ class Camera:
                 self._condition.notify_all()
 
     def next_frame(self, after: int, timeout: float = 0.2):
+        return self.next_frame_state(after, timeout)[0]
+
+    def next_frame_state(self, after: int, timeout: float = 0.2):
         with self._condition:
             self._condition.wait_for(
-                lambda: self._sequence > after or bool(self.error) or self._stop.is_set(), timeout
+                lambda: (self._latest is not None and self._sequence > after) or self.error or self._stop.is_set(), timeout
             )
             if self.error:
                 raise RuntimeError(self.error)
             if self._latest is not None and self._sequence > after:
-                return self._latest
-        return None
+                return self._latest, self.connection
+            return None, self.connection
 
     def close(self):
         self._stop.set()
