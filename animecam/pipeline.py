@@ -15,6 +15,7 @@ from animecam.camera import Camera
 from animecam.config import Settings
 from animecam.effects import InstantTransmission
 from animecam.effects.base import Effect
+from animecam.lighting import BackgroundLighting
 from animecam.models import model_paths
 from animecam.segmentation import Segmenter
 from animecam.tracking import GestureGate, Tracker, draw_debug
@@ -40,6 +41,7 @@ class Packet:
     virtual: bool
     frames_sent: int
     saved_background: np.ndarray | None = None
+    reconnecting: bool = False
 
 
 class Pipeline(QThread):
@@ -58,12 +60,17 @@ class Pipeline(QThread):
         self._packet = None
         self._effect_factory = effect_factory
         self._frame_sink = frame_sink
+        self._virtual_command = None
 
     def configure(self, **changes):
         with self._lock:
             self._settings = replace(self._settings, **changes)
 
     def command(self, name):
+        if name in ("virtual_start", "virtual_stop"):
+            with self._lock:
+                self._virtual_command = name
+            return
         try:
             self._commands.put_nowait(name)
         except queue.Full:
@@ -84,6 +91,34 @@ class Pipeline(QThread):
             self.return_sound.emit()
         return accepted
 
+    def _sync_virtual(self, virtual, size, fps):
+        with self._lock:
+            command = self._virtual_command
+            if command == "virtual_start" and size is None:
+                return
+            self._virtual_command = None
+        if command == "virtual_start":
+            try:
+                device = virtual.start(*size, fps)
+                self.virtual_status.emit(True, f"Đã kết nối {device}; đang chờ hình đầu tiên")
+            except Exception as exc:
+                self.error.emit(str(exc))
+                self.virtual_status.emit(False, "Chưa dùng được camera ảo")
+        elif command == "virtual_stop":
+            virtual.stop()
+            self.virtual_status.emit(False, "Camera ảo đã dừng")
+
+    def _send_output(self, output, virtual):
+        if self._frame_sink is not None:
+            self._frame_sink(output)
+        if virtual.active:
+            try:
+                virtual.send(output)
+            except Exception as exc:
+                virtual.stop()
+                self.virtual_status.emit(False, "Đã dừng camera ảo do lỗi truyền hình")
+                self.error.emit(f"Không gửi được hình tới camera ảo. Chi tiết: {exc}")
+
     def run(self):
         camera = tracker = segmenter = None
         virtual = VirtualCamera()
@@ -99,9 +134,8 @@ class Pipeline(QThread):
                 return
             camera = Camera(settings)
             camera.open()
-            self.notice.emit("Webcam đã bật. Rời khung hình để tự chụp nền trống." if settings.auto_background
-                             else "Webcam đã bật. Hãy chụp nền trống để bật dịch chuyển.")
             background, effect, gate = Background(), self._effect_factory(), GestureGate()
+            lighting = BackgroundLighting()
             sequence, index, timestamp = 0, 0, -1
             mask = None
             fps, previous_finish = 0.0, None
@@ -112,8 +146,38 @@ class Pipeline(QThread):
             background_reset_pending = False
             previous_enabled = settings.enabled
             observation = None
+            waiting = False
+            generation = 0
+            waiting_frame = None
             while not self._stop.is_set():
-                item = camera.next_frame(sequence)
+                item, (reconnecting, current_generation) = camera.next_frame_state(sequence)
+                if self._stop.is_set():
+                    break
+                if reconnecting:
+                    self._sync_virtual(virtual, output_size, settings.fps)
+                    if not waiting:
+                        waiting = True
+                        lighting.pause()
+                        self.notice.emit("Mất kết nối webcam. Đang chờ thiết bị đã chọn…")
+                        if effect.state.value != "VISIBLE":
+                            effect.hide(background.image is not None)
+                        if output_size:
+                            w, h = output_size
+                            if effect.state.value == "HIDDEN":
+                                waiting_frame = lighting.image(background.image)
+                            if waiting_frame is None:
+                                waiting_frame = np.zeros((h, w, 3), dtype=np.uint8)
+                            if settings.mirror:
+                                waiting_frame = cv2.flip(waiting_frame, 1)
+                    if waiting_frame is not None:
+                        self._send_output(waiting_frame, virtual)
+                        with self._lock:
+                            self._packet = Packet(
+                                waiting_frame, waiting_frame, 0, 0, 0, effect.state.value,
+                                "Đang chờ webcam", 0, 0, "Sẽ chụp lại nền sau khi kết nối.",
+                                False, "", virtual.active, virtual.frames_sent, reconnecting=True,
+                            )
+                    continue
                 if item is None:
                     if time.monotonic() - last_frame > 6:
                         raise RuntimeError("Không nhận được hình webcam trong 6 giây")
@@ -126,8 +190,9 @@ class Pipeline(QThread):
                 if output_size is None:
                     output_size = (w, h)
                     source_size = (w, h)
-                    self.notice.emit("Camera đang bật")
-                elif source_size != (w, h):
+                    self.notice.emit("Webcam đã bật. Rời khung hình để tự chụp nền trống." if settings.auto_background
+                                     else "Webcam đã bật. Hãy chụp nền trống để bật dịch chuyển.")
+                elif current_generation != generation or source_size != (w, h):
                     if settings.camera_mode != "shared":
                         raise RuntimeError("Webcam đã đổi độ phân giải. Hãy bật lại camera và chụp lại nền.")
                     # A controlling app may change the physical camera format.
@@ -137,7 +202,17 @@ class Pipeline(QThread):
                     background_reset_pending = True
                     mask, observation = None, None
                     gate.require_release()
-                    self.notice.emit("Camera đã đổi định dạng; cần chụp lại nền.")
+                    if current_generation != generation:
+                        if effect.state.value != "VISIBLE":
+                            effect.hide(background.image is not None)
+                        fps, previous_finish = 0.0, None
+                        self.notice.emit("Đã kết nối lại webcam. Hãy chụp lại nền.")
+                    else:
+                        self.notice.emit("Camera đã đổi định dạng; cần chụp lại nền.")
+                waiting = False
+                waiting_frame = None
+                generation = current_generation
+                self._sync_virtual(virtual, output_size, settings.fps)
                 if (w, h) != output_size:
                     frame = cv2.resize(frame, output_size)
                     w, h = output_size
@@ -145,7 +220,7 @@ class Pipeline(QThread):
                     background = Background()
                     background_reset_pending = False
                 elif background_reset_pending:
-                    background.warning = "Camera đổi định dạng. Chụp lại nền sau khi hiện lại."
+                    background.warning = "Camera đổi định dạng hoặc kết nối lại. Chụp lại nền sau khi hiện lại."
                 now = time.monotonic()
                 processing_started = now
                 timestamp = max(timestamp + 1, int((now - start) * 1000))
@@ -171,14 +246,15 @@ class Pipeline(QThread):
                     gate.reset()
                     previous_enabled = settings.enabled
                 status = gate.update(observation.score, now)
-                background.update_auto(
-                    frame, mask, now, bool(observation.hands) or observation.face is not None,
-                    enabled=settings.auto_background and effect.state.value not in ("DISAPPEARING", "APPEARING"),
-                    fresh=mask_fresh,
-                )
-                captured_background = background.update_capture(
-                    frame, mask, now, bool(observation.hands) or observation.face is not None
-                )
+                captured_background = False
+                if not background_reset_pending:
+                    person_detected = bool(observation.hands) or observation.face is not None
+                    background.update_auto(
+                        frame, mask, now, person_detected,
+                        enabled=settings.auto_background and effect.state.value not in ("DISAPPEARING", "APPEARING"),
+                        fresh=mask_fresh,
+                    )
+                    captured_background = background.update_capture(frame, mask, now, person_detected)
                 if captured_background:
                     effect.restore()
                     gate.reset()
@@ -221,34 +297,20 @@ class Pipeline(QThread):
                             self.notice.emit("Đã ẩn · F8 để hiện ngay")
                         else:
                             self.notice.emit("Hãy chụp nền trống trước khi ẩn")
-                    elif command == "virtual_start":
-                        try:
-                            device = virtual.start(w, h, settings.fps)
-                            self.virtual_status.emit(True, f"Đã kết nối {device}; đang chờ hình đầu tiên")
-                        except Exception as exc:
-                            self.error.emit(str(exc))
-                            self.virtual_status.emit(False, "Chưa dùng được camera ảo")
-                    elif command == "virtual_stop":
-                        virtual.stop()
-                        self.virtual_status.emit(False, "Camera ảo đã dừng")
                 if status.triggered and not suppress_gesture and settings.enabled and not background.pending:
                     if not self._trigger_effect(effect, now, background.image is not None, settings):
                         if background.image is None:
                             self.notice.emit("Đã nhận cử chỉ; hãy chụp nền trống để dịch chuyển")
                 if index % 10 == 0 and not background_reset_pending:
                     background.check_drift(frame, mask)
-                output = effect.render(frame, mask, background.image, now, settings)
+                if not settings.adapt_background_light or effect.state.value == "VISIBLE":
+                    lighting.reset()
+                elif effect.state.value == "HIDDEN" and mask_fresh and not background_reset_pending and not background.pending:
+                    lighting.update(background.image, frame, mask, now)
+                output = effect.render(frame, mask, lighting.image(background.image), now, settings)
                 if settings.mirror:
                     output = cv2.flip(output, 1)
-                if self._frame_sink is not None:
-                    self._frame_sink(output)
-                if virtual.active:
-                    try:
-                        virtual.send(output)
-                    except Exception as exc:
-                        virtual.stop()
-                        self.virtual_status.emit(False, "Đã dừng camera ảo do lỗi truyền hình")
-                        self.error.emit(f"Không gửi được hình tới camera ảo. Chi tiết: {exc}")
+                self._send_output(output, virtual)
                 # Debug overlays are preview-only, never sent to the virtual camera.
                 preview = output.copy()
                 if settings.debug and effect.state.value == "VISIBLE":

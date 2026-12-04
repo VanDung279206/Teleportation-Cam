@@ -57,6 +57,9 @@ def test_automatic_background_and_sound_file_controls_are_wired():
     apply_theme(app)
     window = MainWindow(persist=False)
     assert window.auto_background.isChecked() and window.settings.auto_background
+    assert window.adapt_background_light.isChecked()
+    window.adapt_background_light.setChecked(False)
+    assert not window.settings.adapt_background_light
     assert "Goku Instant Transmission" in window.sound_file_label.text()
     assert not window.auto_capture_button.isEnabled()
     window.auto_background.setChecked(False)
@@ -100,7 +103,8 @@ def test_output_starts_once_and_receives_processed_frames():
     frame = np.zeros((120, 160, 3), np.uint8)
     packet = SimpleNamespace(frame=frame, output=frame, fps=30, inference_ms=1, latency_ms=2,
                              state="VISIBLE", gesture="Test", score=0, progress=0, background="Test",
-                             background_ready=False, warning="", virtual=True, frames_sent=1, saved_background=None)
+                             background_ready=False, warning="", virtual=True, frames_sent=1, saved_background=None,
+                             reconnecting=False)
     window.worker = SimpleNamespace(command=commands.append, take_packet=lambda: packet)
     window.start_output()
     window.start_output()
@@ -183,6 +187,32 @@ def test_shared_camera_mode_does_not_renegotiate_physical_size_and_idle_ui_opens
     assert not opened
     window.close()
     app.processEvents()
+
+
+def test_named_webcam_selection_survives_reordering_and_missing_device(monkeypatch):
+    import animecam.ui as module
+    from animecam.shared_camera import CameraDevice
+
+    app = QApplication.instance() or QApplication([])
+    devices = [CameraDevice("a", "Camera USB"), CameraDevice("b", "Camera USB")]
+    monkeypatch.setattr(MainWindow, "_named_cameras", lambda self: self.settings.camera_mode == "shared")
+    monkeypatch.setattr(module, "list_cameras", lambda: devices)
+    window = MainWindow(persist=False)
+    try:
+        assert window.camera_combo.itemText(0) != window.camera_combo.itemText(1)
+        window.camera_combo.setCurrentIndex(1)
+        assert window.settings.camera_device_id == "b"
+        devices[:] = [devices[0]]
+        window._refresh_camera_devices()
+        assert window.camera_combo.currentData() == "b"
+        assert "đã ngắt" in window.camera_combo.currentText()
+        devices.insert(0, CameraDevice("b", "Camera USB"))
+        window._refresh_camera_devices()
+        assert window.camera_combo.currentIndex() == 0
+        assert window.camera_combo.currentData() == "b"
+    finally:
+        window.close()
+        app.processEvents()
 
 
 def test_background_window_shows_only_saved_image_and_clears_when_invalidated():

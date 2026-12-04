@@ -28,6 +28,7 @@ class Settings:
     audio_device: int = -1
     sound_file: str = ""
     auto_background: bool = True
+    adapt_background_light: bool = True
     close_to_tray: bool = True
     hotkey_preset: str = ""
     glow: float = 0.7

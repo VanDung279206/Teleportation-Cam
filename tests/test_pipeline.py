@@ -13,6 +13,8 @@ def install_resources(monkeypatch, fail=False, stop_after=1):
     holder = {}
 
     class Camera:
+        connection = (False, 0)
+
         def __init__(self, settings):
             pass
 
@@ -23,6 +25,9 @@ def install_resources(monkeypatch, fail=False, stop_after=1):
             if fail:
                 raise RuntimeError("Test camera disconnected")
             return 1, time.monotonic(), np.full((120, 160, 3), (10, 30, 60), np.uint8)
+
+        def next_frame_state(self, after):
+            return self.next_frame(after), self.connection
 
         def close(self):
             closed.append("camera")
@@ -203,3 +208,75 @@ def test_shared_format_change_invalidates_visible_background_before_next_hide(mo
     assert not errors and len(delivered) == 2
     assert all(frame.shape == (120, 160, 3) for frame in delivered)
     assert not worker.take_packet().background_ready
+
+
+def test_reconnect_keeps_hidden_view_frozen_on_both_outputs(monkeypatch):
+    _, delivered, holder = install_resources(monkeypatch, stop_after=3)
+    saved = np.full((120, 160, 3), (70, 80, 90), np.uint8)
+    calls = iter((1, None, 2))
+    original_background = module.Background
+
+    class SavedBackground(original_background):
+        def __init__(self):
+            super().__init__()
+            self.image = saved.copy()
+
+    def reconnecting_frame(camera, after):
+        value = next(calls)
+        camera.connection = (True, 1) if value is None else (False, value)
+        if value is not None:
+            return value, time.monotonic(), np.full_like(saved, 240)
+
+    monkeypatch.setattr(module.Camera, "next_frame", reconnecting_frame)
+    monkeypatch.setattr(module, "Background", SavedBackground)
+    windows_delivered = []
+    worker = module.Pipeline(Settings(width=160, height=120, debug=True), frame_sink=windows_delivered.append)
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    worker.command("hide")
+    errors = []
+    worker.error.connect(errors.append)
+    worker.run()
+    assert not errors and len(delivered) == len(windows_delivered) == 3
+    for frame in delivered + windows_delivered:
+        np.testing.assert_array_equal(frame, saved)
+    assert worker.take_packet().state == "HIDDEN"
+
+
+def test_hidden_light_adaptation_reaches_both_outputs_using_only_saved_pixels(monkeypatch):
+    _, delivered, holder = install_resources(monkeypatch, stop_after=30)
+    saved = np.random.default_rng(21).integers(50, 180, (120, 160, 3), dtype=np.uint8)
+    live = saved + 14
+    live[20:100, 58:102] = (20, 240, 20)
+    original_background = module.Background
+
+    class SavedBackground(original_background):
+        def __init__(self):
+            super().__init__()
+            self.image = saved
+            self._auto_armed = False
+
+    def processed_mask(self, *args):
+        mask = np.zeros(saved.shape[:2], np.float32)
+        mask[20:100, 58:102] = 1
+        return mask
+
+    monkeypatch.setattr(module.Camera, "next_frame", lambda self, after: (after + 1, time.monotonic(), live))
+    monkeypatch.setattr(module.Segmenter, "process", processed_mask)
+    monkeypatch.setattr(module, "Background", SavedBackground)
+    windows_delivered = []
+    worker = module.Pipeline(Settings(width=160, height=120, mirror=False, debug=True),
+                             frame_sink=windows_delivered.append)
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    worker.command("hide")
+    worker.run()
+    assert len(delivered) == len(windows_delivered) == 30
+    assert int(delivered[-1][0, 0, 0]) > int(saved[0, 0, 0])
+    for obs, windows in zip(delivered, windows_delivered):
+        offset = int(obs[0, 0, 0]) - int(saved[0, 0, 0])
+        np.testing.assert_array_equal(obs, saved + offset)
+        np.testing.assert_array_equal(obs, windows)
+    packet = worker.take_packet()
+    assert packet.saved_background is saved
+    np.testing.assert_array_equal(packet.frame, delivered[-1])

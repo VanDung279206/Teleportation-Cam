@@ -1,5 +1,7 @@
+from collections import Counter
 from dataclasses import asdict, replace
 from pathlib import Path
+import sys
 
 from PySide6.QtCore import Qt, QSettings, QTimer, Signal, QLocale, QSignalBlocker
 from PySide6.QtGui import QColor, QImage, QPainter, QShortcut, QKeySequence, QIcon, QAction, QFont
@@ -16,6 +18,7 @@ from animecam.pipeline import Pipeline
 from animecam.sound import SoundPlayer
 from animecam.desktop import startup_enabled, set_startup, validated_request
 from animecam.hotkeys import EFFECT_KEYS, PRESETS, EffectHotkeys
+from animecam.shared_camera import list_cameras
 from animecam.windows_output import WindowsCameraOutput, supported as windows_camera_supported
 
 
@@ -166,6 +169,7 @@ class MainWindow(QMainWindow):
         self._auto_camera = False
         self._last_demand = False
         self._retry_on_release = False
+        self._camera_names = {}
         self.sound = SoundPlayer(on_error=self.audio_error.emit)
         self.audio_error.connect(self._error)
         self.output_window = OutputWindow(self)
@@ -298,12 +302,15 @@ class MainWindow(QMainWindow):
         form = QFormLayout()
         form.setSpacing(10)
         self.camera_combo = QComboBox()
-        self.camera_combo.setToolTip("Thử số khác nếu không mở được camera")
-        for index in range(10):
-            self.camera_combo.addItem(f"Camera {index}", index)
-        self.camera_combo.setCurrentIndex(min(self.settings.camera_index, 9))
-        self.camera_combo.currentIndexChanged.connect(lambda i: self._change(camera_index=i))
-        form.addRow("Thiết bị", self.camera_combo)
+        self.camera_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.camera_combo.setMinimumContentsLength(8)
+        self.camera_combo.currentIndexChanged.connect(self._camera_selected)
+        device_row = QHBoxLayout()
+        device_row.addWidget(self.camera_combo, 1)
+        self.refresh_cameras = button("Làm mới", self._refresh_camera_devices)
+        self.refresh_cameras.setToolTip("Cập nhật danh sách webcam")
+        device_row.addWidget(self.refresh_cameras)
+        form.addRow("Thiết bị", device_row)
         self.camera_mode = QComboBox()
         self.camera_mode.addItem("Dùng chung (Windows)", "shared")
         self.camera_mode.addItem("Tương thích", "compatibility")
@@ -339,6 +346,11 @@ class MainWindow(QMainWindow):
         self.auto_background.setChecked(self.settings.auto_background)
         self.auto_background.toggled.connect(self._auto_background_changed)
         cl.addWidget(self.auto_background)
+        self.adapt_background_light = QCheckBox("Nền thích nghi ánh sáng")
+        self.adapt_background_light.setChecked(self.settings.adapt_background_light)
+        self.adapt_background_light.setToolTip("Chỉnh nhẹ độ sáng ảnh nền khi đang ẩn.")
+        self.adapt_background_light.toggled.connect(lambda enabled: self._change(adapt_background_light=enabled))
+        cl.addWidget(self.adapt_background_light)
         self.auto_capture_button = button("Chờ chụp nền mới", lambda: self._command("auto_capture"))
         cl.addWidget(self.auto_capture_button)
         background_hint = ("Rời khung hình 2 giây, giữ camera cố định."
@@ -600,13 +612,67 @@ class MainWindow(QMainWindow):
 
     def _camera_mode_changed(self):
         self._change(camera_mode=self.camera_mode.currentData())
+        self._refresh_camera_devices()
         can_configure = self.worker is None and self.settings.camera_mode == "compatibility"
         for widget in (self.resolution, self.fps_spin):
             widget.setEnabled(can_configure)
             widget.setToolTip("Chế độ dùng chung giữ độ phân giải và FPS do Windows chọn." if not can_configure else "")
 
+    def _named_cameras(self):
+        return sys.platform == "win32" and self.settings.camera_mode == "shared"
+
+    def _refresh_camera_devices(self):
+        named = self._named_cameras()
+        self.refresh_cameras.setVisible(named)
+        with QSignalBlocker(self.camera_combo):
+            self.camera_combo.clear()
+            if not named:
+                for index in range(10):
+                    self.camera_combo.addItem(f"Camera {index}", index)
+                self.camera_combo.setCurrentIndex(max(0, min(self.settings.camera_index, 9)))
+                return
+            try:
+                devices = list_cameras()
+            except (OSError, RuntimeError, AttributeError):
+                devices = []
+                empty_label = "Chưa đọc được danh sách webcam"
+            else:
+                empty_label = "Chưa tìm thấy webcam"
+            self._camera_names = {device.identifier: device.name for device in devices}
+            counts = Counter(self._camera_names.values())
+            for device in devices:
+                text = f"{device.name} ({self.camera_combo.count() + 1})" if counts[device.name] > 1 else device.name
+                self.camera_combo.addItem(text, device.identifier)
+            saved = self.settings.camera_device_id
+            index = next(
+                (i for i, device in enumerate(devices) if device.identifier.casefold() == saved.casefold()), -1,
+            ) if saved else self.settings.camera_index
+            if saved and index < 0:
+                name = self.settings.camera_device_name or "Webcam đã chọn"
+                self.camera_combo.addItem(f"{name} (đã ngắt)", saved)
+                index = self.camera_combo.count() - 1
+            elif not 0 <= index < self.camera_combo.count():
+                if not devices:
+                    self.camera_combo.addItem(empty_label)
+                else:
+                    self.camera_combo.addItem("Hãy chọn webcam")
+                index = self.camera_combo.count() - 1
+            self.camera_combo.setCurrentIndex(index)
+        self._camera_selected()
+
+    def _camera_selected(self):
+        self.camera_combo.setToolTip(self.camera_combo.currentText())
+        device = self.camera_combo.currentData()
+        if isinstance(device, int):
+            self._change(camera_index=device)
+        elif device in self._camera_names:
+            name = self._camera_names[device]
+            if (device, name) != (self.settings.camera_device_id, self.settings.camera_device_name):
+                self._change(camera_device_id=device, camera_device_name=name)
+
     def _set_running(self, running):
         self.camera_combo.setEnabled(not running)
+        self.refresh_cameras.setEnabled(not running)
         self.camera_mode.setEnabled(not running and not self.windows_output.active)
         self.resolution.setEnabled(not running and self.settings.camera_mode == "compatibility")
         self.fps_spin.setEnabled(not running and self.settings.camera_mode == "compatibility")
@@ -656,6 +722,11 @@ class MainWindow(QMainWindow):
             self._stop_camera()
             self.status.setText("Đang dừng và giải phóng camera…")
             return
+        if self._named_cameras() and not self.camera_combo.currentData():
+            self._refresh_camera_devices()
+            if not self.camera_combo.currentData():
+                self._error("Hãy kết nối webcam, bấm Làm mới rồi chọn thiết bị.")
+                return
         self.windows_output.set_forwarding(True)
         self.worker = Pipeline(self.settings, self, frame_sink=self.windows_output.send)
         self.worker.error.connect(self._error)
@@ -812,8 +883,8 @@ class MainWindow(QMainWindow):
         if self.output_window.isVisible():
             self.output_window.video.set_frame(packet.output)
         h, w = packet.frame.shape[:2]
-        self.live_label.setText("Camera đang bật")
-        self.metrics.setText(f"{packet.fps:.0f} FPS · {w} × {h}")
+        self.live_label.setText("Đang kết nối lại webcam" if packet.reconnecting else "Camera đang bật")
+        self.metrics.setText("" if packet.reconnecting else f"{packet.fps:.0f} FPS · {w} × {h}")
         self.metrics.setToolTip(f"AI {packet.inference_ms:.0f} ms · Độ trễ {packet.latency_ms:.0f} ms")
         state = {"VISIBLE": "Đang hiển thị", "DISAPPEARING": "Đang biến mất", "HIDDEN": "Đã ẩn", "APPEARING": "Đang xuất hiện"}.get(packet.state, packet.state)
         if packet.state == "HIDDEN" and (self.settings.complete_hide or self.settings.quick_disappear):
