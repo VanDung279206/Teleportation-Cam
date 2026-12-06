@@ -134,6 +134,29 @@ def test_startup_checkbox_is_explicit_and_uses_the_windows_integration(monkeypat
     app.processEvents()
 
 
+def test_mac_permission_resumes_pending_virtual_camera_after_user_grants_access(monkeypatch):
+    import animecam.ui as module
+
+    app = QApplication.instance() or QApplication([])
+    permission = 0
+    requests, launches = [], []
+    monkeypatch.setattr(module, "mac_camera_permission", lambda: permission)
+    monkeypatch.setattr(module, "request_mac_camera_permission", lambda: requests.append(True))
+    window = MainWindow(persist=False)
+    monkeypatch.setattr(window, "_start_camera", lambda *, with_virtual=False: launches.append(with_virtual))
+    try:
+        assert not window._allow_mac_camera(with_virtual=False)
+        assert not window._allow_mac_camera(with_virtual=True)
+        assert requests == [True] and not launches and not window.camera_button.isEnabled()
+        permission = 1
+        window._poll_mac_permission()
+        assert launches == [True] and window.camera_button.isEnabled()
+        assert not window.permission_timer.isActive()
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_windows_output_arms_without_camera_and_releases_automatic_capture(monkeypatch):
     from types import SimpleNamespace
 

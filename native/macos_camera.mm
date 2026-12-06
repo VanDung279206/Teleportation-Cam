@@ -61,6 +61,10 @@ NSArray<AVCaptureDevice*>* cameras() {
         CVPixelBufferLockBaseAddress(image, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) return;
 
     auto* source = static_cast<const uint8_t*>(CVPixelBufferGetBaseAddress(image));
+    if (!source) {
+        CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
+        return;
+    }
     {
         std::lock_guard lock(_frames->mutex);
         try {
