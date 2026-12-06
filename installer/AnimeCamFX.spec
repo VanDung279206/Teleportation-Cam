@@ -4,7 +4,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from importlib.metadata import distribution
+from importlib.metadata import PackageNotFoundError, distribution
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
@@ -23,7 +23,11 @@ for package in ("mediapipe", "opencv-contrib-python", "numpy", "PySide6-Essentia
                 "pyvirtualcam", "sounddevice", "soundfile", "matplotlib", "pillow", "contourpy",
                 "kiwisolver", "fonttools", "packaging", "pyparsing", "python-dateutil", "six",
                 "cffi", "pycparser", "cycler"):
-    dist = distribution(package)
+    try:
+        dist = distribution(package)
+    except PackageNotFoundError:
+        # Transitive packages vary by platform and by their installed versions.
+        continue
     for file in dist.files or ():
         if any(part.lower().startswith(("license", "copying", "notice")) for part in file.parts):
             source = Path(dist.locate_file(file))

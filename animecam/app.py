@@ -11,6 +11,7 @@ def verify_runtime():
     """Exercise bundled models, sound files and macOS native imports without opening a webcam."""
     import numpy as np
     import pyvirtualcam
+    from sounddevice import query_devices
 
     from animecam.models import model_paths
     from animecam.segmentation import Segmenter
@@ -26,6 +27,7 @@ def verify_runtime():
         tracker.process(blank, 0, 0.5)
         segmenter.process(blank, 0, (256, 144))
         load_sound()
+        query_devices()
         if sys.platform == "darwin":
             from animecam.shared_camera import list_cameras, mac_camera_permission
 
