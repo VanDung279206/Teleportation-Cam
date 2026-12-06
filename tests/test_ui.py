@@ -173,6 +173,7 @@ def test_windows_output_arms_without_camera_and_releases_automatic_capture(monke
 
 def test_shared_camera_mode_does_not_renegotiate_physical_size_and_idle_ui_opens_no_camera(monkeypatch):
     import animecam.ui as module
+    import sys
 
     app = QApplication.instance() or QApplication([])
     opened = []
@@ -181,9 +182,13 @@ def test_shared_camera_mode_does_not_renegotiate_physical_size_and_idle_ui_opens
     assert not opened and window.worker is None
     assert window.settings.camera_mode == "shared"
     assert not window.resolution.isEnabled() and not window.fps_spin.isEnabled()
-    window.camera_mode.setCurrentIndex(window.camera_mode.findData("compatibility"))
-    assert window.settings.camera_mode == "compatibility"
-    assert window.resolution.isEnabled() and window.fps_spin.isEnabled()
+    compatibility = window.camera_mode.findData("compatibility")
+    if sys.platform == "darwin":
+        assert compatibility == -1
+    else:
+        window.camera_mode.setCurrentIndex(compatibility)
+        assert window.settings.camera_mode == "compatibility"
+        assert window.resolution.isEnabled() and window.fps_spin.isEnabled()
     assert not opened
     window.close()
     app.processEvents()

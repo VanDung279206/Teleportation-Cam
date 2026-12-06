@@ -1,5 +1,10 @@
 # Các phiên bản
 
+## 0.6.0
+
+- Bản thử nghiệm macOS Apple Silicon với webcam AVFoundation, cấp quyền Camera và bộ cài DMG.
+- Bản Mac gửi hình hiệu ứng vào cuộc gọi qua OBS Virtual Camera.
+
 ## 0.5.2
 
 - Nền trống khi đang ẩn có thể sáng hoặc tối dần theo thay đổi ánh sáng nhẹ. Hình ẩn hoàn toàn vẫn được tạo từ ảnh nền đã chụp.

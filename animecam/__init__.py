@@ -1,3 +1,3 @@
 """AnimeCam FX: local webcam processing with MediaPipe Tasks."""
 
-__version__ = "0.5.2"
+__version__ = "0.6.0"

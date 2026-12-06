@@ -1,4 +1,4 @@
-"""Small ctypes adapter for Windows Frame Server read-only capture."""
+"""ctypes adapter for Windows Frame Server and macOS AVFoundation."""
 import ctypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,9 +11,10 @@ from animecam.config import resource_root
 
 
 def library_path():
+    name = "macos_camera.dylib" if sys.platform == "darwin" else "shared_camera.dll"
     if getattr(sys, "frozen", False):
-        return resource_root() / "native" / "shared_camera.dll"
-    return Path(__file__).resolve().parents[1] / "artifacts" / "native" / "shared_camera.dll"
+        return resource_root() / "native" / name
+    return Path(__file__).resolve().parents[1] / "artifacts" / "native" / name
 
 
 class CameraMissing(RuntimeError):
@@ -34,16 +35,39 @@ def _load_library():
 
 
 def list_cameras():
-    if sys.platform != "win32":
+    if sys.platform not in ("win32", "darwin"):
         return []
     devices = []
-    visitor = ctypes.CFUNCTYPE(None, ctypes.c_wchar_p, ctypes.c_wchar_p)
-    callback = visitor(lambda identifier, name: devices.append(CameraDevice(identifier, name or "Webcam")))
+    string = ctypes.c_char_p if sys.platform == "darwin" else ctypes.c_wchar_p
+    visitor = ctypes.CFUNCTYPE(None, string, string)
+
+    def add_camera(identifier, name):
+        if isinstance(identifier, bytes):
+            identifier = identifier.decode("utf-8", errors="replace")
+            name = name.decode("utf-8", errors="replace") if name else ""
+        if identifier:
+            devices.append(CameraDevice(identifier, name or "Webcam"))
+
+    callback = visitor(add_camera)
     dll = _load_library()
     dll.ac_list.argtypes = [visitor]
     dll.ac_list.restype = ctypes.c_int32
     SharedCamera._check(dll.ac_list(callback))
     return devices
+
+
+def mac_camera_permission():
+    dll = _load_library()
+    dll.ac_camera_permission.argtypes = []
+    dll.ac_camera_permission.restype = ctypes.c_int
+    return dll.ac_camera_permission()
+
+
+def request_mac_camera_permission():
+    dll = _load_library()
+    dll.ac_request_camera_permission.argtypes = []
+    dll.ac_request_camera_permission.restype = None
+    dll.ac_request_camera_permission()
 
 
 class SharedCamera:
@@ -61,6 +85,10 @@ class SharedCamera:
         if (result & 0xFFFFFFFF) == 0xC00D36D5:
             raise CameraMissing("Không tìm thấy webcam đã chọn.")
         if result < 0:
+            if sys.platform == "darwin":
+                if (result & 0xFFFFFFFF) == 0x80070005:
+                    raise RuntimeError("Cho phép AnimeCam FX dùng camera trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật.")
+                raise RuntimeError(f"Không mở được webcam qua AVFoundation (0x{result & 0xFFFFFFFF:08X}).")
             raise RuntimeError(
                 f"Không đọc được camera dùng chung (0x{result & 0xffffffff:08X}). "
                 "Hãy thử camera khác hoặc chế độ Tương thích."
@@ -70,7 +98,7 @@ class SharedCamera:
         self.dll = _load_library()
         if isinstance(self.index, str):
             open_device = self.dll.ac_open_device
-            argument = ctypes.c_wchar_p
+            argument = ctypes.c_char_p if sys.platform == "darwin" else ctypes.c_wchar_p
         else:
             open_device = self.dll.ac_open
             argument = ctypes.c_int
@@ -83,7 +111,8 @@ class SharedCamera:
         self.dll.ac_frame.restype = ctypes.c_int32
         self.dll.ac_close.argtypes = [ctypes.c_void_p]
         self.dll.ac_close.restype = None
-        self._check(open_device(self.index, ctypes.byref(self.handle)))
+        selector = self.index.encode("utf-8") if argument is ctypes.c_char_p else self.index
+        self._check(open_device(selector, ctypes.byref(self.handle)))
 
     def read(self, timeout=200):
         width, height, sequence = ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint64()

@@ -1,4 +1,6 @@
 """Real BGR frame output to the installed virtual-camera backend."""
+import sys
+
 import numpy as np
 
 
@@ -14,9 +16,9 @@ class VirtualCamera:
         return self._camera is not None
 
     def start(self, width, height, fps, backend="obs"):
-        import pyvirtualcam
         self.stop()
         try:
+            import pyvirtualcam
             factory = self._factory or pyvirtualcam.Camera
             self._camera = factory(width=width, height=height, fps=fps,
                                    fmt=pyvirtualcam.PixelFormat.BGR, backend=backend)
@@ -25,6 +27,12 @@ class VirtualCamera:
             return self._camera.device
         except Exception as exc:
             self._camera, self.size = None, None
+            if sys.platform == "darwin":
+                raise RuntimeError(
+                    "Hãy mở OBS Studio 30 trở lên, bật và cấp quyền cho Virtual Camera. "
+                    "Sau đó dừng camera ảo, thoát OBS rồi thử lại. "
+                    f"Chi tiết kỹ thuật: {exc}"
+                ) from exc
             raise RuntimeError(
                 "Không bật được camera ảo. Hãy cài OBS Studio kèm camera ảo, "
                 "tắt camera ảo trong OBS rồi thử lại. Nếu thiếu trình điều khiển, chạy tệp "

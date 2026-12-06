@@ -1,5 +1,6 @@
 """Webcam reader with a single replaceable frame, never an unbounded queue."""
 import os
+import sys
 import threading
 import time
 
@@ -27,8 +28,9 @@ class Camera:
         self.backend = ""
 
     def open(self):
-        if os.name == "nt" and self.settings.camera_mode == "shared":
-            self.backend = "Windows dùng chung"
+        mac = sys.platform == "darwin"
+        if mac or (os.name == "nt" and self.settings.camera_mode == "shared"):
+            self.backend = "AVFoundation" if mac else "Windows dùng chung"
             self._thread = threading.Thread(target=self._read_shared, name="shared-webcam-reader", daemon=True)
             self._thread.start()
             # Wait for a real first frame. A successful handle alone does not
@@ -41,7 +43,8 @@ class Camera:
                 error = self.error
             if not ready:
                 self.close()
-                raise RuntimeError(error or "Camera dùng chung chưa truyền hình. Hãy thử chế độ Tương thích.")
+                hint = "Camera chưa truyền hình." if mac else "Camera dùng chung chưa truyền hình. Hãy thử chế độ Tương thích."
+                raise RuntimeError(error or hint)
             return
         # DirectShow avoids the slow MSMF mode negotiation common on Windows.
         backends = [cv2.CAP_DSHOW, cv2.CAP_MSMF] if os.name == "nt" else [cv2.CAP_ANY]
@@ -90,7 +93,7 @@ class Camera:
                         delay_index = 0
                         last_frame = time.monotonic()
                     elif time.monotonic() - last_frame > SHARED_STALL_SECONDS:
-                        raise RuntimeError("Camera dùng chung không truyền hình. Hãy thử chế độ Tương thích.")
+                        raise RuntimeError("Webcam không truyền hình.")
             except Exception as exc:
                 with self._condition:
                     waiting, generation = self.connection

@@ -1,0 +1,32 @@
+name: Build macOS
+
+on:
+  push:
+    branches: [main, codex/macos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-arm64:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065b  # v5.6.0
+        with:
+          python-version: '3.12'
+          architecture: arm64
+          cache: pip
+      - run: python -m pip install --only-binary=:all: -r requirements-dev.txt
+      - run: bash scripts/build-macos.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: TeleportationCam-macOS-arm64
+          path: |
+            dist/TeleportationCam-*-macOS-arm64.dmg
+            dist/SHA256SUMS-macOS.txt
+          if-no-files-found: error

@@ -18,7 +18,7 @@ from animecam.pipeline import Pipeline
 from animecam.sound import SoundPlayer
 from animecam.desktop import startup_enabled, set_startup, validated_request
 from animecam.hotkeys import EFFECT_KEYS, PRESETS, EffectHotkeys
-from animecam.shared_camera import list_cameras
+from animecam.shared_camera import list_cameras, mac_camera_permission, request_mac_camera_permission
 from animecam.windows_output import WindowsCameraOutput, supported as windows_camera_supported
 
 
@@ -170,6 +170,7 @@ class MainWindow(QMainWindow):
         self._last_demand = False
         self._retry_on_release = False
         self._camera_names = {}
+        self._mac_pending_output = False
         self.sound = SoundPlayer(on_error=self.audio_error.emit)
         self.audio_error.connect(self._error)
         self.output_window = OutputWindow(self)
@@ -189,6 +190,8 @@ class MainWindow(QMainWindow):
         self.timer.start(16)
         self.output_timer = QTimer(self, interval=150)
         self.output_timer.timeout.connect(self._poll_windows_output)
+        self.permission_timer = QTimer(self, interval=200)
+        self.permission_timer.timeout.connect(self._poll_mac_permission)
         if desktop_mode and self.settings.virtual_on_launch and self._native_selected():
             QTimer.singleShot(0, self._arm_windows_output)
         for key, command in (*EFFECT_KEYS, ("Ctrl+B", "capture")):
@@ -312,12 +315,18 @@ class MainWindow(QMainWindow):
         device_row.addWidget(self.refresh_cameras)
         form.addRow("Thiết bị", device_row)
         self.camera_mode = QComboBox()
-        self.camera_mode.addItem("Dùng chung (Windows)", "shared")
-        self.camera_mode.addItem("Tương thích", "compatibility")
+        if sys.platform == "darwin":
+            self.camera_mode.addItem("AVFoundation", "shared")
+        else:
+            self.camera_mode.addItem("Dùng chung (Windows)", "shared")
+            self.camera_mode.addItem("Tương thích", "compatibility")
         self.camera_mode.setCurrentIndex(max(0, self.camera_mode.findData(self.settings.camera_mode)))
         self.camera_mode.setToolTip("Dùng chung: giữ camera cho các ứng dụng khác, theo định dạng Windows đang dùng.\nTương thích: có thể chiếm riêng webcam; bấm Tắt camera khi dùng ở ứng dụng khác.")
         self.camera_mode.currentIndexChanged.connect(lambda i: self._camera_mode_changed())
-        form.addRow("Chế độ", self.camera_mode)
+        if sys.platform == "darwin":
+            self.camera_mode.hide()
+        else:
+            form.addRow("Chế độ", self.camera_mode)
         self.resolution = QComboBox()
         for w, h in ((640, 480), (1280, 720), (1920, 1080)):
             self.resolution.addItem(f"{w} × {h}", (w, h))
@@ -325,12 +334,18 @@ class MainWindow(QMainWindow):
                     if tuple(self.resolution.itemData(i)) == (self.settings.width, self.settings.height)), 1)
         self.resolution.setCurrentIndex(max(0, idx))
         self.resolution.currentIndexChanged.connect(self._resolution_changed)
-        form.addRow("Độ phân giải", self.resolution)
+        if sys.platform == "darwin":
+            self.resolution.hide()
+        else:
+            form.addRow("Độ phân giải", self.resolution)
         self.fps_spin = QSpinBox()
         self.fps_spin.setRange(5, 60)
         self.fps_spin.setValue(self.settings.fps)
         self.fps_spin.valueChanged.connect(lambda v: self._change(fps=v))
-        form.addRow("FPS", self.fps_spin)
+        if sys.platform == "darwin":
+            self.fps_spin.hide()
+        else:
+            form.addRow("FPS", self.fps_spin)
         self._camera_mode_changed()
         cl.addLayout(form)
         self.mirror = QCheckBox("Lật gương")
@@ -426,7 +441,7 @@ class MainWindow(QMainWindow):
         self.volume.valueChanged.connect(lambda v: self._change(sound_volume=v / 100))
         audio_form.addRow("Âm lượng", self.volume)
         self.audio_output = QComboBox()
-        self.audio_output.addItem("Mặc định của Windows", -1)
+        self.audio_output.addItem("Mặc định hệ thống", -1)
         self.audio_output.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.audio_output.setMinimumContentsLength(14)
         try:
@@ -464,13 +479,17 @@ class MainWindow(QMainWindow):
         self.startup.setToolTip("Chạy ở khay hệ thống, không tự bật camera")
         self.startup.setChecked(startup_enabled())
         self.startup.toggled.connect(self._startup_changed)
-        dl.addWidget(self.startup)
+        if sys.platform == "win32":
+            dl.addWidget(self.startup)
+        else:
+            self.startup.hide()
         self.close_to_tray = QCheckBox("Thu xuống khay khi đóng cửa sổ")
         self.close_to_tray.setChecked(self.settings.close_to_tray)
         self.close_to_tray.toggled.connect(lambda v: self._change(close_to_tray=v))
         dl.addWidget(self.close_to_tray)
         dl.addWidget(label("Camera vẫn chạy khi thu xuống khay. Bấm Thoát để dừng.", "muted", True))
-        dl.addWidget(label("Phím tắt ngoài ứng dụng", "section"))
+        if self.hotkeys.supported:
+            dl.addWidget(label("Phím tắt ngoài ứng dụng", "section"))
         self.hotkey_combo = QComboBox()
         self.hotkey_combo.addItem("Tắt", "")
         for preset in PRESETS:
@@ -478,9 +497,13 @@ class MainWindow(QMainWindow):
         self.hotkey_combo.setCurrentIndex(max(0, self.hotkey_combo.findData(self.settings.hotkey_preset)))
         self.hotkey_combo.setEnabled(self.hotkeys.supported)
         self.hotkey_combo.currentIndexChanged.connect(self._hotkey_preset_changed)
-        dl.addWidget(self.hotkey_combo)
         self.hotkey_status = label("", "muted", True)
-        dl.addWidget(self.hotkey_status)
+        if self.hotkeys.supported:
+            dl.addWidget(self.hotkey_combo)
+            dl.addWidget(self.hotkey_status)
+        else:
+            self.hotkey_combo.hide()
+            self.hotkey_status.hide()
         dl.addWidget(label(f"Phiên bản {__version__}", "muted"))
         add_tab("Cài đặt", desktop_card)
         body.addWidget(self.tabs)
@@ -600,7 +623,11 @@ class MainWindow(QMainWindow):
                 self._toggle_camera()
             return
         if self.worker is None:
-            self._toggle_camera()
+            self._start_camera(with_virtual=True)
+            return
+        self._start_obs_output()
+
+    def _start_obs_output(self):
         if not self.virtual_button.property("active") and not self._virtual_requested:
             self._virtual_requested = True
             self._command("virtual_start")
@@ -619,7 +646,7 @@ class MainWindow(QMainWindow):
             widget.setToolTip("Chế độ dùng chung giữ độ phân giải và FPS do Windows chọn." if not can_configure else "")
 
     def _named_cameras(self):
-        return sys.platform == "win32" and self.settings.camera_mode == "shared"
+        return sys.platform in ("win32", "darwin") and self.settings.camera_mode == "shared"
 
     def _refresh_camera_devices(self):
         named = self._named_cameras()
@@ -722,6 +749,46 @@ class MainWindow(QMainWindow):
             self._stop_camera()
             self.status.setText("Đang dừng và giải phóng camera…")
             return
+        self._start_camera()
+
+    def _allow_mac_camera(self, with_virtual):
+        try:
+            permission = mac_camera_permission()
+            if permission == 0:
+                self._mac_pending_output |= with_virtual
+                if not self.permission_timer.isActive():
+                    request_mac_camera_permission()
+                    self.camera_button.setEnabled(False)
+                    self.permission_timer.start()
+                    self.status.setText("Đang chờ cấp quyền camera…")
+                return False
+        except (RuntimeError, OSError) as exc:
+            self._error(str(exc))
+            return False
+        if permission < 0:
+            self._error("Cho phép AnimeCam FX dùng camera trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật.")
+            return False
+        return True
+
+    def _poll_mac_permission(self):
+        try:
+            if mac_camera_permission() == 0:
+                return
+        except (RuntimeError, OSError) as exc:
+            self.permission_timer.stop()
+            self._mac_pending_output = False
+            self.camera_button.setEnabled(True)
+            self._error(str(exc))
+            return
+        self.permission_timer.stop()
+        self.camera_button.setEnabled(True)
+        with_virtual, self._mac_pending_output = self._mac_pending_output, False
+        if not self._closing and self.worker is None:
+            self._start_camera(with_virtual=with_virtual)
+
+    def _start_camera(self, *, with_virtual=False):
+        if sys.platform == "darwin" and not self._allow_mac_camera(with_virtual):
+            return
         if self._named_cameras() and not self.camera_combo.currentData():
             self._refresh_camera_devices()
             if not self.camera_combo.currentData():
@@ -737,6 +804,8 @@ class MainWindow(QMainWindow):
         self._set_running(True)
         self.status.setText("Đang bật camera…")
         self.worker.start()
+        if with_virtual:
+            self._start_obs_output()
 
     def _command(self, command):
         if self.worker is not None:
@@ -913,8 +982,11 @@ class MainWindow(QMainWindow):
         dialog.setText("1. Bật camera, rời khung hình để tự chụp nền.\n\n"
             "2. Đưa hai ngón tay lên trán, giữ 0,5 giây để dịch chuyển. Hạ tay trước khi làm lại.\n\n"
             "F9: dịch chuyển · F10: ẩn ngay · F8: hiện ngay.\n\n"
-            "Cuộc gọi: bật camera ảo tại đây rồi chọn Teleportation Cam trong cuộc gọi. "
-            "Có thể chọn OBS Virtual Camera trong thẻ Cài đặt.\n\n"
+            + ("Cuộc gọi: bật camera ảo tại đây rồi chọn OBS Virtual Camera.\n\n"
+               if sys.platform == "darwin" else
+               "Cuộc gọi: bật camera ảo tại đây rồi chọn Teleportation Cam trong cuộc gọi. "
+               "Có thể chọn OBS Virtual Camera trong thẻ Cài đặt.\n\n")
+            +
             "Camera ảo chỉ truyền hình. Muốn chia sẻ tiếng hiệu ứng, bật chia sẻ âm thanh máy.")
         dialog.setStandardButtons(QMessageBox.StandardButton.Ok)
         dialog.button(QMessageBox.StandardButton.Ok).setText("Đã hiểu")
@@ -931,6 +1003,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self.hotkeys.clear()
+        self.permission_timer.stop()
         self._disarm_windows_output()
         self.background_window.close()
         if self.worker is not None and self.worker.isRunning():

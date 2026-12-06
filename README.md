@@ -1,6 +1,6 @@
 # Teleportation Cam
 
-Ứng dụng webcam cho Windows: đưa hai ngón tay lên trán để biến mất, làm lại để xuất hiện cùng vệt sáng và âm thanh ngắn. Video được xử lý ngay trên máy bằng MediaPipe và OpenCV.
+Ứng dụng webcam cho Windows và macOS: đưa hai ngón tay lên trán để biến mất, làm lại để xuất hiện cùng vệt sáng và âm thanh ngắn. Video được xử lý ngay trên máy bằng MediaPipe và OpenCV.
 
 Ứng dụng hiện hiển thị tên **AnimeCam FX** trong Windows. Repo và trang phát hành dùng tên **Teleportation Cam**.
 
@@ -11,6 +11,14 @@ Tải bộ cài Windows x64 tại [GitHub Releases](https://github.com/VanDung27
 1. Cài ứng dụng, mở icon **AnimeCam FX**.
 2. Bấm **Bật camera**, rời khung hình và giữ camera cố định để tự chụp nền.
 3. Quay lại, đưa hai ngón tay lên trán và giữ khoảng 0,5 giây. Hạ tay trước khi làm lại.
+
+### macOS
+
+Bản thử nghiệm chạy trên Mac Apple Silicon với macOS 14 trở lên. Mở tệp DMG, kéo **AnimeCam FX** vào **Applications**, sau đó mở ứng dụng và cấp quyền Camera khi được hỏi.
+
+Để gửi hiệu ứng vào cuộc gọi, cài [OBS Studio 30 trở lên](https://obsproject.com/download). Trong OBS, bật **Start Virtual Camera**, cấp quyền cho tiện ích camera của OBS theo yêu cầu của macOS, rồi dừng camera ảo và thoát OBS. Trong AnimeCam FX, bật webcam, bấm **Bật camera ảo** và chọn **OBS Virtual Camera** trong ứng dụng gọi.
+
+Mac dùng AVFoundation để liệt kê và kết nối lại webcam theo thiết bị đã chọn. Phím F8/F9/F10 dùng trong cửa sổ ứng dụng. Phím tắt toàn hệ thống, tùy chọn khởi động cùng Windows và camera ảo Teleportation Cam tích hợp có trên bản Windows.
 
 ## Dùng trong cuộc gọi
 
@@ -67,6 +75,10 @@ Nếu không dùng Python Launcher, truyền đường dẫn Python vào bước
 Bước thiết lập tải mô hình từ Google MediaPipe, kiểm tra SHA-256 trong `models/checksums.json`. Khi chạy webcam, ứng dụng không tải thêm mô hình và không gửi hình lên mạng.
 
 ## Kiểm thử và đóng gói
+
+Trên Mac Apple Silicon, dùng Python 3.12 arm64 và Xcode Command Line Tools. Cài `requirements-dev.txt` trong môi trường ảo rồi chạy `bash scripts/build-macos.sh`. Script kiểm thử mô hình, âm thanh và giao diện của gói ứng dụng trước khi tạo DMG trong `dist/`.
+
+### Windows
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
