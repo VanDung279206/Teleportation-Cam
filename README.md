@@ -6,7 +6,7 @@
 
 ## Tải và cài đặt
 
-Tải bộ cài Windows x64 tại [GitHub Releases](https://github.com/VanDung279206/Teleportation-Cam/releases/latest). Không cần cài Python.
+Tải [bộ cài Windows x64](https://github.com/VanDung279206/Teleportation-Cam/releases/latest) hoặc [bản thử nghiệm cho Mac Apple Silicon](https://github.com/VanDung279206/Teleportation-Cam/releases/tag/v0.6.0-macos-preview). Không cần cài Python.
 
 1. Cài ứng dụng, mở icon **AnimeCam FX**.
 2. Bấm **Bật camera**, rời khung hình và giữ camera cố định để tự chụp nền.
@@ -15,6 +15,8 @@ Tải bộ cài Windows x64 tại [GitHub Releases](https://github.com/VanDung27
 ### macOS
 
 Bản thử nghiệm chạy trên Mac Apple Silicon với macOS 14 trở lên. Mở tệp DMG, kéo **AnimeCam FX** vào **Applications**, sau đó mở ứng dụng và cấp quyền Camera khi được hỏi.
+
+Để đối chiếu tệp tải về, tải thêm `SHA256SUMS-macOS.txt` từ trang phát hành, đặt cạnh tệp DMG rồi chạy `shasum -a 256 -c SHA256SUMS-macOS.txt` trong Terminal. Gói thử nghiệm dùng chữ ký ad hoc và chưa được Apple notarize.
 
 Để gửi hiệu ứng vào cuộc gọi, cài [OBS Studio 30 trở lên](https://obsproject.com/download). Trong OBS, bật **Start Virtual Camera**, cấp quyền cho tiện ích camera của OBS theo yêu cầu của macOS, rồi dừng camera ảo và thoát OBS. Trong AnimeCam FX, bật webcam, bấm **Bật camera ảo** và chọn **OBS Virtual Camera** trong ứng dụng gọi.
 
