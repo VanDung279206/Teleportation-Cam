@@ -24,18 +24,36 @@ ANIMECAM_BUILD_NAME=AnimeCamFX "$python_exe" -m PyInstaller --noconfirm --clean 
 
 app="dist/AnimeCam FX.app"
 exe="$app/Contents/MacOS/AnimeCamFX"
+plist="$app/Contents/Info.plist"
 test "$(lipo -archs "$exe")" = arm64
-/usr/libexec/PlistBuddy -c 'Print NSCameraUsageDescription' "$app/Contents/Info.plist"
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" = "$version"
+test "$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$plist")" = 14.0
+test -n "$(/usr/libexec/PlistBuddy -c 'Print NSCameraUsageDescription' "$plist")"
 codesign --verify --deep --strict "$app"
 "$exe" --runtime-smoke
 "$exe" --ui-smoke --screenshot artifacts/macos-ui.png
 test -s artifacts/macos-ui.png
 
-staging="$(mktemp -d "${TMPDIR:-/tmp}/teleportation-cam.XXXXXX")"
-trap 'rm -rf -- "$staging"' EXIT
-ditto "$app" "$staging/AnimeCam FX.app"
-ln -s /Applications "$staging/Applications"
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/teleportation-cam.XXXXXX")"
+volume="$scratch/volume"
+mounted=0
+cleanup() {
+    if (( mounted )); then
+        hdiutil detach "$volume" || return
+    fi
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+mkdir "$scratch/payload" "$volume"
+ditto "$app" "$scratch/payload/AnimeCam FX.app"
+ln -s /Applications "$scratch/payload/Applications"
 name="TeleportationCam-$version-macOS-arm64.dmg"
-hdiutil create -ov -volname 'Teleportation Cam' -fs HFS+ -format UDZO -srcfolder "$staging" "dist/$name"
+hdiutil create -ov -volname 'Teleportation Cam' -fs HFS+ -format UDZO -srcfolder "$scratch/payload" "dist/$name"
 hdiutil verify "dist/$name"
+hdiutil attach -readonly -nobrowse -mountpoint "$volume" "dist/$name"
+mounted=1
+test "$(readlink "$volume/Applications")" = /Applications
+codesign --verify --deep --strict "$volume/AnimeCam FX.app"
+hdiutil detach "$volume"
+mounted=0
 (cd dist && shasum -a 256 "$name" > SHA256SUMS-macOS.txt)
