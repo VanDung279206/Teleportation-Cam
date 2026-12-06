@@ -1,3 +1,9 @@
+# Kiểm tra bản thử nghiệm macOS 0.6.0
+
+- GitHub Actions trên macOS 15 arm64 đã biên dịch thư viện AVFoundation và chạy bộ kiểm thử. Có 79 kiểm thử đạt và 4 kiểm thử dành cho Windows được bỏ qua. Bộ kiểm thử hồi quy trên Windows đạt 83 kiểm thử.
+- Gói ứng dụng đã mở giao diện và chạy suy luận trên ảnh mẫu. Phép thử tải mô hình, giải mã âm thanh và nạp các thành phần camera macOS mà không mở webcam.
+- Bản thử nghiệm dành cho Mac Apple Silicon với macOS 14 trở lên. Chưa thử webcam vật lý, OBS Virtual Camera hoặc cuộc gọi thực tế trên Mac.
+
 # Kiểm tra phiên bản 0.5.2
 
 - Kiểm thử mẫu mô phỏng sáng và tối dần, che nền, đổi ánh sáng cục bộ, dịch camera, mất hình và chụp nền mới.
