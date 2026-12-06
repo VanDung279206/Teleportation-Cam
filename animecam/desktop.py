@@ -1,7 +1,8 @@
-"""Windows desktop integration. Importing this module never changes Windows."""
+"""Desktop startup and current-user instance forwarding."""
 import getpass
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -72,6 +73,10 @@ class InstanceBroker(QObject):
         super().__init__(parent)
         identity = f"{getpass.getuser()}|{Path.home()}".encode("utf-8")
         self.name = name or "AnimeCamFX-" + hashlib.sha256(identity).hexdigest()[:16]
+        if sys.platform == "darwin":
+            # A long TMPDIR plus the socket name can exceed sockaddr_un.sun_path.
+            digest = hashlib.sha256(self.name.encode("utf-8")).hexdigest()[:20]
+            self.name = f"/tmp/animecam-{os.getuid()}-{digest}.sock"
         self.server = QLocalServer(self)
         self.server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
         self.server.newConnection.connect(self._accept)
@@ -90,7 +95,7 @@ class InstanceBroker(QObject):
 
     def listen(self):
         if not self.server.listen(self.name):
-            raise RuntimeError("Không tạo được phiên ứng dụng. Hãy mở AnimeCam FX đang chạy ở khay hệ thống.")
+            raise RuntimeError(f"Không tạo được phiên ứng dụng: {self.server.errorString()}")
 
     def _accept(self):
         while self.server.hasPendingConnections():

@@ -29,7 +29,7 @@ class VirtualCamera:
             self._camera, self.size = None, None
             if sys.platform == "darwin":
                 raise RuntimeError(
-                    "Hãy mở OBS Studio 30 trở lên, bật và cấp quyền cho Virtual Camera. "
+                    "Hãy cài OBS Studio 30 trở lên, bật và cấp quyền cho Virtual Camera. "
                     "Sau đó dừng camera ảo, thoát OBS rồi thử lại. "
                     f"Chi tiết kỹ thuật: {exc}"
                 ) from exc
