@@ -280,3 +280,24 @@ def test_hidden_light_adaptation_reaches_both_outputs_using_only_saved_pixels(mo
     packet = worker.take_packet()
     assert packet.saved_background is saved
     np.testing.assert_array_equal(packet.frame, delivered[-1])
+
+
+def test_png_background_is_used_for_hide_and_wrong_geometry_keeps_it(monkeypatch):
+    _, delivered, holder = install_resources(monkeypatch, stop_after=2)
+    saved = np.full((120, 160, 3), (26, 83, 197), np.uint8)
+    wrong_size = np.full((60, 80, 3), 255, np.uint8)
+    worker = module.Pipeline(Settings(width=160, height=120, mirror=False))
+    holder["worker"] = worker
+    status = []
+    worker.background_file_status.connect(status.append)
+    worker.command("virtual_start")
+    worker.command("use_background", saved)
+    worker.command("hide")
+    worker.command("use_background", wrong_size)
+    worker.run()
+    assert status[0] == "Đã dùng ảnh nền PNG."
+    assert "160 × 120" in status[1]
+    assert len(delivered) == 2
+    for output in delivered:
+        np.testing.assert_array_equal(output, saved)
+    assert worker.take_packet().saved_background is saved

@@ -1,4 +1,4 @@
-"""Empty-room acquisition and drift warnings. Background stays in RAM only."""
+"""Empty-room acquisition and drift warnings for the current session."""
 import cv2
 import numpy as np
 
@@ -141,14 +141,17 @@ class Background:
         self.status = f"Đang chụp nền trống… {self._count}/12"
         if self._count < 12:
             return False
-        self.image = np.clip(self._sum / self._count, 0, 255).astype(np.uint8)
+        self.use_image(np.clip(self._sum / self._count, 0, 255).astype(np.uint8), "Đã chụp nền trống")
+        return True
+
+    def use_image(self, image, status):
+        self.image = image
         self._due, self._sum, self._count = None, None, 0
         self._capture_kind = None
         self._auto_armed = False
         self._reset_empty()
         self.warning, self._drift_count = "", 0
-        self.status = "Đã chụp nền trống"
-        return True
+        self.status = status
 
     def check_drift(self, frame, mask):
         if self.image is None:

@@ -49,6 +49,7 @@ class Pipeline(QThread):
     notice = Signal(str)
     virtual_status = Signal(bool, str)
     return_sound = Signal()
+    background_file_status = Signal(str)
 
     def __init__(self, settings: Settings, parent=None, effect_factory: Callable[[], Effect] = InstantTransmission,
                  *, frame_sink=None):
@@ -66,15 +67,17 @@ class Pipeline(QThread):
         with self._lock:
             self._settings = replace(self._settings, **changes)
 
-    def command(self, name):
+    def command(self, name, image=None):
         if name in ("virtual_start", "virtual_stop"):
             with self._lock:
                 self._virtual_command = name
             return
         try:
-            self._commands.put_nowait(name)
+            self._commands.put_nowait((name, image))
         except queue.Full:
             self.notice.emit("Có nhiều thao tác đang chờ; vui lòng đợi xử lý")
+            return False
+        return True
 
     def stop(self):
         self._stop.set()
@@ -262,7 +265,7 @@ class Pipeline(QThread):
                 suppress_gesture = False
                 while True:
                     try:
-                        command = self._commands.get_nowait()
+                        command, image = self._commands.get_nowait()
                     except queue.Empty:
                         break
                     if command == "capture":
@@ -274,6 +277,20 @@ class Pipeline(QThread):
                         suppress_gesture = True
                         background.arm_auto()
                         self.configure(auto_background=True)
+                    elif command == "use_background":
+                        if (image is None or image.dtype != np.uint8 or image.shape != frame.shape or
+                                (w, h) != source_size):
+                            self.background_file_status.emit(
+                                f"Ảnh nền cần khớp khung hình {source_size[0]} × {source_size[1]}. "
+                                "Nếu camera vừa đổi kích thước, hãy bật lại camera.",
+                            )
+                            continue
+                        suppress_gesture = True
+                        background.use_image(image, "Đang dùng ảnh nền PNG")
+                        background_reset_pending = False
+                        lighting.reset()
+                        gate.require_release()
+                        self.background_file_status.emit("Đã dùng ảnh nền PNG.")
                     elif command == "restore":
                         suppress_gesture = True
                         effect.restore()
