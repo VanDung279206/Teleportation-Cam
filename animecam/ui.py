@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from animecam.config import Settings, resource_root
 from animecam import __version__
+from animecam.background_file import read_background, write_background
 from animecam.pipeline import Pipeline
 from animecam.sound import SoundPlayer
 from animecam.desktop import startup_enabled, set_startup, validated_request
@@ -175,13 +176,26 @@ class MainWindow(QMainWindow):
         self.audio_error.connect(self._error)
         self.output_window = OutputWindow(self)
         self.saved_background = None
+        self._pending_background = None
+        self._background_input_ready = False
         self.background_window = QDialog(self)
-        self.background_window.setWindowTitle("Nền đã chụp")
+        self.background_window.setWindowTitle("Ảnh nền")
         self.background_window.resize(660, 430)
+        self.background_window.finished.connect(self._discard_background_preview)
         background_layout = QVBoxLayout(self.background_window)
         self.background_view = VideoView(empty_message="Chưa có ảnh nền")
         background_layout.addWidget(self.background_view, 1)
-        background_layout.addWidget(button("Đóng", self.background_window.close), alignment=Qt.AlignmentFlag.AlignRight)
+        self.background_feedback = label("", "muted", True)
+        background_layout.addWidget(self.background_feedback)
+        background_actions = QHBoxLayout()
+        self.open_background_button = button("Mở PNG…", self._open_background_file)
+        self.use_background_button = button("Dùng ảnh này", self._use_background_file)
+        self.save_background_button = button("Lưu PNG…", self._save_background_file)
+        for action in (self.open_background_button, self.use_background_button, self.save_background_button):
+            background_actions.addWidget(action)
+        background_actions.addStretch()
+        background_actions.addWidget(button("Đóng", self.background_window.close))
+        background_layout.addLayout(background_actions)
         self.hotkeys = EffectHotkeys(QApplication.instance(), self._command)
         self._build()
         self._setup_tray()
@@ -373,7 +387,7 @@ class MainWindow(QMainWindow):
         self.background_label = label(background_hint, "muted", True)
         background_row = QHBoxLayout()
         background_row.addWidget(self.background_label, 1)
-        self.view_background_button = button("Xem nền", self._show_background)
+        self.view_background_button = button("Ảnh nền…", self._show_background)
         self.view_background_button.setEnabled(False)
         background_row.addWidget(self.view_background_button)
         cl.addLayout(background_row)
@@ -595,6 +609,9 @@ class MainWindow(QMainWindow):
     def _stop_camera(self, *, restart_on_request=False):
         self._retry_on_release = restart_on_request
         if self.worker is not None:
+            self._background_input_ready = False
+            if self.background_window.isVisible():
+                self._refresh_background_preview()
             self.windows_output.set_forwarding(False)
             self.hotkeys.clear()
             self.worker.stop()
@@ -738,11 +755,69 @@ class MainWindow(QMainWindow):
         self.hotkey_status.setText(message)
 
     def _show_background(self):
-        if self.saved_background is not None:
-            self.background_view.set_frame(self.saved_background, mirror=self.settings.mirror)
-            self.background_window.show()
-            self.background_window.raise_()
-            self.background_window.activateWindow()
+        self._pending_background = None
+        self.background_feedback.clear()
+        self._refresh_background_preview()
+        self.background_window.show()
+        self.background_window.raise_()
+        self.background_window.activateWindow()
+
+    def _discard_background_preview(self):
+        self._pending_background = None
+        self.background_view.clear()
+
+    def _refresh_background_preview(self):
+        pending = self._pending_background
+        preview = self.saved_background if pending is None else pending
+        if preview is None:
+            self.background_view.clear()
+        else:
+            self.background_view.set_frame(preview, mirror=self.settings.mirror)
+        self.open_background_button.setEnabled(self._background_input_ready)
+        self.use_background_button.setEnabled(self._background_input_ready and pending is not None)
+        self.save_background_button.setEnabled(pending is None and self.saved_background is not None)
+
+    def _open_background_file(self):
+        path, _ = QFileDialog.getOpenFileName(self.background_window, "Mở ảnh nền", "", "Ảnh PNG (*.png)")
+        if not path:
+            return
+        try:
+            image = read_background(Path(path))
+        except (OSError, ValueError) as exc:
+            self._pending_background = None
+            self._refresh_background_preview()
+            self.background_feedback.setText(str(exc) if isinstance(exc, ValueError) else "Không đọc được tệp đã chọn.")
+            return
+        self._pending_background = image
+        h, w = image.shape[:2]
+        self.background_feedback.setText(f"{w} × {h} · Kiểm tra ảnh rồi bấm Dùng ảnh này.")
+        self._refresh_background_preview()
+
+    def _use_background_file(self):
+        if self.worker is None or not self._background_input_ready or self._pending_background is None:
+            return
+        if self.worker.command("use_background", self._pending_background):
+            self._pending_background = None
+            self.background_feedback.setText("Đang áp dụng ảnh nền…")
+            self._refresh_background_preview()
+
+    def _save_background_file(self):
+        image = self.saved_background
+        if image is None or self._pending_background is not None:
+            return
+        dialog = QFileDialog(self.background_window, "Lưu ảnh nền")
+        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        dialog.setNameFilter("Ảnh PNG (*.png)")
+        dialog.setDefaultSuffix("png")
+        dialog.selectFile("nen-trong.png")
+        if not dialog.exec():
+            return
+        try:
+            write_background(Path(dialog.selectedFiles()[0]), image)
+        except (OSError, ValueError) as exc:
+            self.background_feedback.setText(str(exc) if isinstance(exc, ValueError) else "Không lưu được tệp vào thư mục đã chọn.")
+        else:
+            self.background_feedback.setText("Đã lưu ảnh nền PNG.")
 
     def _toggle_camera(self):
         if self.worker is not None:
@@ -798,6 +873,7 @@ class MainWindow(QMainWindow):
         self.worker = Pipeline(self.settings, self, frame_sink=self.windows_output.send)
         self.worker.error.connect(self._error)
         self.worker.notice.connect(self.status.setText)
+        self.worker.background_file_status.connect(self.background_feedback.setText)
         self.worker.virtual_status.connect(self._virtual_status)
         self.worker.return_sound.connect(self._play_sound)
         self.worker.finished.connect(self._finished)
@@ -927,6 +1003,8 @@ class MainWindow(QMainWindow):
         self.video.clear()
         self.output_window.video.clear()
         self.saved_background = None
+        self._pending_background = None
+        self._background_input_ready = False
         self.background_view.clear()
         self.background_window.close()
         self.view_background_button.setEnabled(False)
@@ -963,14 +1041,13 @@ class MainWindow(QMainWindow):
         self.score_label.setText(f"{packet.score * 100:.0f}%")
         self.progress.setValue(round(packet.progress * 100))
         self.background_label.setText(packet.background)
-        if self.saved_background is not packet.saved_background:
+        ready = not packet.reconnecting and self.camera_button.isEnabled()
+        if self.saved_background is not packet.saved_background or self._background_input_ready != ready:
             self.saved_background = packet.saved_background
-            self.view_background_button.setEnabled(self.saved_background is not None)
-            if self.saved_background is None:
-                self.background_view.clear()
-                self.background_window.close()
-            elif self.background_window.isVisible():
-                self.background_view.set_frame(self.saved_background, mirror=self.settings.mirror)
+            self._background_input_ready = ready
+            self.view_background_button.setEnabled(ready or self.saved_background is not None)
+            if self.background_window.isVisible():
+                self._refresh_background_preview()
         self.capture_button.setText("Chụp lại nền trống" if packet.background_ready else "Chụp nền trống")
         self.warning.setText(packet.warning)
         if packet.virtual:

@@ -272,8 +272,39 @@ def test_background_window_shows_only_saved_image_and_clears_when_invalidated():
         packet.background_ready = False
         window._poll()
         assert window.background_view.image.isNull()
-        assert not window.background_window.isVisible()
-        assert not window.view_background_button.isEnabled()
+        assert window.background_window.isVisible()
+        assert not window.save_background_button.isEnabled()
+        assert window.open_background_button.isEnabled()
+    finally:
+        window.worker = None
+        window.close()
+        app.processEvents()
+
+
+def test_open_png_previews_first_and_applies_only_on_confirmation(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    import animecam.ui as module
+    from animecam.background_file import write_background
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(persist=False)
+    png = tmp_path / "nền.png"
+    write_background(png, np.full((120, 160, 3), 80, np.uint8))
+    commands = []
+    window.worker = SimpleNamespace(command=lambda *args: commands.append(args) or True)
+    window._background_input_ready = True
+    monkeypatch.setattr(module.QFileDialog, "getOpenFileName", lambda *args: (str(png), "Ảnh PNG (*.png)"))
+    try:
+        window._show_background()
+        window.open_background_button.click()
+        assert not commands and window.saved_background is None
+        assert window.background_view.image.pixelColor(0, 0).red() == 80
+        window.use_background_button.click()
+        assert len(commands) == 1 and commands[0][0] == "use_background"
+        np.testing.assert_array_equal(commands[0][1], 80)
     finally:
         window.worker = None
         window.close()
