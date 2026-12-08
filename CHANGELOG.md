@@ -1,5 +1,10 @@
 # Các phiên bản
 
+## 0.6.1
+
+- Lưu ảnh nền thành PNG và dùng lại trong phiên khác. Xem trước ảnh nhập và xác nhận trước khi dùng.
+- Kiểm tra định dạng và kích thước ảnh trước khi đổi nền.
+
 ## 0.6.0
 
 - Bản thử nghiệm macOS Apple Silicon với webcam AVFoundation, cấp quyền Camera và bộ cài DMG.

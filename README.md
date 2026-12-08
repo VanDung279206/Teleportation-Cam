@@ -33,7 +33,9 @@ Trên Windows 11 x64, giữ mục **Camera ảo Teleportation Cam** trong bộ c
 
 ## Điều khiển hiệu ứng
 
-Bấm **Xem nền** trong thẻ **Camera** để kiểm tra ảnh nền trước khi phát. Ảnh cập nhật khi chụp lại và được xóa khỏi bộ nhớ khi dừng camera.
+Bật webcam rồi mở **Camera → Ảnh nền…** để xem ảnh nền gốc. Bấm **Lưu PNG…** để lưu ảnh nền đã chụp vào tệp bạn chọn. Lần sau, chọn **Mở PNG…**, xem trước và bấm **Dùng ảnh này**. Ảnh cần khớp kích thước khung hình. Dùng lại ảnh khi camera và góc đặt vẫn phù hợp.
+
+Ứng dụng chỉ ghi ảnh nền ra đĩa khi bạn chọn lưu. Khi dừng camera, ảnh nền của phiên hiện tại được xóa khỏi bộ nhớ. Tệp PNG bạn đã lưu vẫn nằm ở thư mục bạn chọn.
 
 | Phím | Thao tác |
 | --- | --- |
@@ -56,7 +58,7 @@ Chế độ dùng chung giữ độ phân giải và tốc độ hình Windows �
 
 Tự chụp nền chờ cảnh không có người ổn định khoảng 2 giây, chịu được dao động sáng nhẹ và nhiễu cảm biến. Sau khi đã chụp, nền không tự bị ghi đè. Bấm **Chờ chụp nền mới** khi muốn chụp lại. Camera chuyển động, hình quá tối/sáng hoặc thay đổi ánh sáng lớn vẫn cần đợi ổn định.
 
-**Camera → Nền thích nghi ánh sáng** chỉnh nhẹ độ sáng toàn ảnh trong lúc ẩn khi nhiều vùng nền cùng sáng lên hoặc tối đi. Khi phần nền nhìn thấy quá ít hay cảnh đổi mạnh, ứng dụng giữ mức sáng đã có. **Xem nền** vẫn hiển thị ảnh chụp gốc.
+**Camera → Nền thích nghi ánh sáng** chỉnh nhẹ độ sáng toàn ảnh trong lúc ẩn khi nhiều vùng nền cùng sáng lên hoặc tối đi. Khi phần nền nhìn thấy quá ít hay cảnh đổi mạnh, ứng dụng giữ mức sáng đã có. **Ảnh nền…** hiển thị ảnh gốc.
 
 ## Chạy từ mã nguồn
 

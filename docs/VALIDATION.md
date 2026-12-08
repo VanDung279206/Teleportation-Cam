@@ -1,3 +1,9 @@
+# Kiểm tra phiên bản 0.6.1
+
+- 87 kiểm thử đạt trên Windows. Kiểm thử đọc và ghi PNG kiểm tra điểm ảnh gốc, đường dẫn tiếng Việt, ảnh lỗi và giới hạn kích thước.
+- Kiểm thử pipeline xác nhận ảnh đúng kích thước dùng được khi ẩn. Ảnh sai kích thước giữ nguyên nền hiện tại.
+- Kiểm thử giao diện xác nhận ảnh PNG được xem trước và chỉ đưa vào phiên camera sau khi bấm **Dùng ảnh này**. Phép thử dùng hình mẫu.
+
 # Kiểm tra bản thử nghiệm macOS 0.6.0
 
 - GitHub Actions trên macOS 15 arm64 đã biên dịch thư viện AVFoundation và chạy bộ kiểm thử. Có 79 kiểm thử đạt và 4 kiểm thử dành cho Windows được bỏ qua. Bộ kiểm thử hồi quy trên Windows đạt 83 kiểm thử.
