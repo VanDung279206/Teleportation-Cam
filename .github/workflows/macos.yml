@@ -2,7 +2,7 @@ name: Build macOS
 
 on:
   push:
-    branches: [main, codex/macos]
+    branches: [main, macos]
   workflow_dispatch:
 
 permissions:
