@@ -75,7 +75,7 @@ def test_automatic_background_and_sound_file_controls_are_wired():
     window.close()
 
 
-def test_hide_button_enables_complete_mode_and_dispatches_real_command():
+def test_hide_button_locks_without_overwriting_effect_preferences():
     from types import SimpleNamespace
 
     app = QApplication.instance() or QApplication([])
@@ -86,7 +86,7 @@ def test_hide_button_enables_complete_mode_and_dispatches_real_command():
     commands = []
     window.worker = SimpleNamespace(configure=lambda **changes: None, command=commands.append)
     window._command("hide")
-    assert window.settings.complete_hide and window.settings.enabled
+    assert not window.settings.complete_hide and not window.settings.enabled
     assert commands == ["hide"]
     window.worker = None
     window.close()
@@ -104,7 +104,7 @@ def test_output_starts_once_and_receives_processed_frames():
     packet = SimpleNamespace(frame=frame, output=frame, fps=30, inference_ms=1, latency_ms=2,
                              state="VISIBLE", gesture="Test", score=0, progress=0, background="Test",
                              background_ready=False, warning="", virtual=True, frames_sent=1, saved_background=None,
-                             reconnecting=False)
+                             reconnecting=False, privacy_locked=False)
     window.worker = SimpleNamespace(command=commands.append, take_packet=lambda: packet)
     window.start_output()
     window.start_output()
@@ -116,6 +116,42 @@ def test_output_starts_once_and_receives_processed_frames():
     window.worker = None
     window.close()
     app.processEvents()
+
+
+def test_start_hidden_and_locked_controls_follow_background_availability():
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from animecam.pipeline import Packet
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(persist=False)
+    assert not window.settings.start_hidden
+    window.start_hidden.setChecked(True)
+    assert window.settings.start_hidden
+    frame = np.zeros((120, 160, 3), np.uint8)
+    packet = Packet(frame, frame, 30, 1, 2, "HIDDEN", "Gesture", 0.7, 0, "", False, "", False, 0,
+                    privacy_locked=True)
+    window.worker = SimpleNamespace(take_packet=lambda: packet)
+    try:
+        window._set_running(True)
+        window._poll()
+        assert window.state_label.text() == "Đã khóa ẩn"
+        assert "F8" in window.gesture_label.text() and window.progress.value() == 0
+        assert window.restore_button.isEnabled() and not window.teleport_button.isEnabled()
+        packet.background_ready = True
+        window._poll()
+        assert window.teleport_button.isEnabled() and "Hiện lại" in window.teleport_button.text()
+        packet.privacy_locked = False
+        packet.state = "VISIBLE"
+        window._poll()
+        assert window.gesture_label.text() == "Gesture" and window.progress.value() == 70
+        assert "Dịch chuyển" in window.teleport_button.text()
+    finally:
+        window.worker = None
+        window.close()
+        app.processEvents()
 
 
 def test_startup_checkbox_is_explicit_and_uses_the_windows_integration(monkeypatch):

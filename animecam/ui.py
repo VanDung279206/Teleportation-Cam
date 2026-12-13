@@ -288,11 +288,13 @@ class MainWindow(QMainWindow):
         self.restore_button = button("Hiện ngay (F8)", lambda: self._command("restore"))
         self.restore_button.setToolTip("Hiện lại ngay, bỏ qua hiệu ứng và âm thanh")
         self.hide_button = button("Ẩn ngay (F10)", lambda: self._command("hide"))
+        self.hide_button.setToolTip("Khóa ẩn kể cả khi chưa có nền. Cử chỉ sẽ tạm dừng.")
         controls.addWidget(self.teleport_button)
         controls.addWidget(self.hide_button)
         controls.addWidget(self.restore_button)
         gl.addLayout(controls)
-        gl.addWidget(label("Hai ngón tay lên trán, giữ 0,5 giây để dịch chuyển.", "muted", True))
+        self.gesture_hint = label("Hai ngón tay lên trán, giữ 0,5 giây để dịch chuyển.", "muted", True)
+        gl.addWidget(self.gesture_hint)
         left.addWidget(gesture_card)
         self.warning = label("", "muted", True)
         self.warning.setStyleSheet("color: #a13d21;")
@@ -489,6 +491,11 @@ class MainWindow(QMainWindow):
         self.output_on_launch.setChecked(self.settings.virtual_on_launch)
         self.output_on_launch.toggled.connect(lambda enabled: self._change(virtual_on_launch=enabled))
         dl.addWidget(self.output_on_launch)
+        self.start_hidden = QCheckBox("Ẩn ngay khi bật camera")
+        self.start_hidden.setChecked(self.settings.start_hidden)
+        self.start_hidden.setToolTip("Áp dụng từ lần bật camera tiếp theo. Bấm F8 để hiện ngay.")
+        self.start_hidden.toggled.connect(lambda enabled: self._change(start_hidden=enabled))
+        dl.addWidget(self.start_hidden)
         self.startup = QCheckBox("Khởi động cùng Windows")
         self.startup.setToolTip("Chạy ở khay hệ thống, không tự bật camera")
         self.startup.setChecked(startup_enabled())
@@ -729,6 +736,8 @@ class MainWindow(QMainWindow):
         self.camera_button.setText("Tắt camera" if running else "Bật camera")
         if not running:
             self.state_label.setText("Camera đang tắt")
+            self.gesture_hint.show()
+            self.teleport_button.setText("Dịch chuyển (F9)")
         if self.tray is not None:
             self.tray.setToolTip("AnimeCam FX • webcam đang chạy" if running else "AnimeCam FX • webcam đang tắt")
         self._sync_hotkeys(running)
@@ -885,10 +894,7 @@ class MainWindow(QMainWindow):
 
     def _command(self, command):
         if self.worker is not None:
-            if command == "hide":
-                self.enabled.setChecked(True)
-                self.complete_hide.setChecked(True)
-            elif command == "auto_capture":
+            if command == "auto_capture":
                 self.auto_background.setChecked(True)
             self.worker.command(command)
 
@@ -1034,12 +1040,18 @@ class MainWindow(QMainWindow):
         self.metrics.setText("" if packet.reconnecting else f"{packet.fps:.0f} FPS · {w} × {h}")
         self.metrics.setToolTip(f"AI {packet.inference_ms:.0f} ms · Độ trễ {packet.latency_ms:.0f} ms")
         state = {"VISIBLE": "Đang hiển thị", "DISAPPEARING": "Đang biến mất", "HIDDEN": "Đã ẩn", "APPEARING": "Đang xuất hiện"}.get(packet.state, packet.state)
-        if packet.state == "HIDDEN" and (self.settings.complete_hide or self.settings.quick_disappear):
-            state = "Đã ẩn"
-        self.state_label.setText(state)
-        self.gesture_label.setText(packet.gesture)
+        locked = packet.privacy_locked
+        self.state_label.setText("Đã khóa ẩn" if locked else state)
+        self.gesture_hint.setVisible(not locked)
+        self.teleport_button.setText("Hiện lại (F9)" if locked else "Dịch chuyển (F9)")
+        self.teleport_button.setEnabled(not locked or (packet.background_ready and self.settings.enabled))
+        if locked:
+            self.gesture_label.setText("Cử chỉ tạm dừng. Bấm F8 để hiện ngay." if packet.background_ready
+                                       else "Chưa có nền. Bấm F8 để hiện ngay.")
+        else:
+            self.gesture_label.setText(packet.gesture)
         self.score_label.setText(f"{packet.score * 100:.0f}%")
-        self.progress.setValue(round(packet.progress * 100))
+        self.progress.setValue(0 if locked else round(packet.progress * 100))
         self.background_label.setText(packet.background)
         ready = not packet.reconnecting and self.camera_button.isEnabled()
         if self.saved_background is not packet.saved_background or self._background_input_ready != ready:
@@ -1058,7 +1070,7 @@ class MainWindow(QMainWindow):
         dialog.setWindowTitle("Trợ giúp — AnimeCam FX")
         dialog.setText("1. Bật camera, rời khung hình để tự chụp nền.\n\n"
             "2. Đưa hai ngón tay lên trán, giữ 0,5 giây để dịch chuyển. Hạ tay trước khi làm lại.\n\n"
-            "F9: dịch chuyển · F10: ẩn ngay · F8: hiện ngay.\n\n"
+            "F9: dịch chuyển · F10: khóa ẩn · F8: hiện ngay.\n\n"
             + ("Cuộc gọi: bật camera ảo tại đây rồi chọn OBS Virtual Camera.\n\n"
                if sys.platform == "darwin" else
                "Cuộc gọi: bật camera ảo tại đây rồi chọn Teleportation Cam trong cuộc gọi. "
