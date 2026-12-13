@@ -2,7 +2,6 @@
 from dataclasses import dataclass, replace
 from collections.abc import Callable
 import logging
-import queue
 import threading
 import time
 
@@ -42,6 +41,19 @@ class Packet:
     frames_sent: int
     saved_background: np.ndarray | None = None
     reconnecting: bool = False
+    privacy_locked: bool = False
+
+
+def _privacy_frame(width, height):
+    """Neutral output before a background exists. Never used as a saved image."""
+    image = np.full((height, width, 3), (42, 35, 30), np.uint8)
+    x, y = width // 2, height // 2
+    r = max(2, min(width, height) // 32)
+    color = (172, 159, 145)
+    cv2.ellipse(image, (x, y), (r, r), 0, 180, 360, color, max(1, r // 4), cv2.LINE_AA)
+    cv2.rectangle(image, (x - r * 3 // 2, y), (x + r * 3 // 2, y + 2 * r), color, -1)
+    cv2.circle(image, (x, y + r), max(1, r // 4), (42, 35, 30), -1, cv2.LINE_AA)
+    return image
 
 
 class Pipeline(QThread):
@@ -57,7 +69,8 @@ class Pipeline(QThread):
         self._settings = settings
         self._lock = threading.Lock()
         self._stop = threading.Event()
-        self._commands = queue.Queue(maxsize=16)
+        self._commands = []
+        self._hide_requested = False
         self._packet = None
         self._effect_factory = effect_factory
         self._frame_sink = frame_sink
@@ -72,12 +85,22 @@ class Pipeline(QThread):
             with self._lock:
                 self._virtual_command = name
             return
-        try:
-            self._commands.put_nowait((name, image))
-        except queue.Full:
-            self.notice.emit("Có nhiều thao tác đang chờ; vui lòng đợi xử lý")
-            return False
-        return True
+        with self._lock:
+            # F10 must still work if ordinary commands have filled the queue.
+            if name == "hide":
+                self._hide_requested = True
+                return True
+            if len(self._commands) < 16:
+                self._commands.append((name, image))
+                return True
+        self.notice.emit("Có nhiều thao tác đang chờ. Vui lòng đợi xử lý.")
+        return False
+
+    def _take_commands(self):
+        with self._lock:
+            commands, self._commands = self._commands, []
+            hide, self._hide_requested = self._hide_requested, False
+        return hide, commands
 
     def stop(self):
         self._stop.set()
@@ -138,6 +161,10 @@ class Pipeline(QThread):
             camera = Camera(settings)
             camera.open()
             background, effect, gate = Background(), self._effect_factory(), GestureGate()
+            privacy_locked = settings.start_hidden
+            placeholder = None
+            if privacy_locked:
+                effect.hide(True)  # The privacy frame is available even before capture.
             lighting = BackgroundLighting()
             sequence, index, timestamp = 0, 0, -1
             mask = None
@@ -168,6 +195,8 @@ class Pipeline(QThread):
                             w, h = output_size
                             if effect.state.value == "HIDDEN":
                                 waiting_frame = lighting.image(background.image)
+                            if waiting_frame is None and privacy_locked:
+                                waiting_frame = _privacy_frame(w, h)
                             if waiting_frame is None:
                                 waiting_frame = np.zeros((h, w, 3), dtype=np.uint8)
                             if settings.mirror:
@@ -179,6 +208,7 @@ class Pipeline(QThread):
                                 waiting_frame, waiting_frame, 0, 0, 0, effect.state.value,
                                 "Đang chờ webcam", 0, 0, "Sẽ chụp lại nền sau khi kết nối.",
                                 False, "", virtual.active, virtual.frames_sent, reconnecting=True,
+                                privacy_locked=privacy_locked,
                             )
                     continue
                 if item is None:
@@ -219,7 +249,7 @@ class Pipeline(QThread):
                 if (w, h) != output_size:
                     frame = cv2.resize(frame, output_size)
                     w, h = output_size
-                if background_reset_pending and effect.state.value == "VISIBLE":
+                if background_reset_pending and (effect.state.value == "VISIBLE" or background.image is None):
                     background = Background()
                     background_reset_pending = False
                 elif background_reset_pending:
@@ -238,14 +268,16 @@ class Pipeline(QThread):
                 else:
                     observation = tracker.process(rgb, timestamp, settings.sensitivity)
                 # New masks every frame by default. Economy mode is explicit.
-                mask_fresh = mask is None or index % settings.segmentation_every == 0 or (settings.auto_background and background.auto_armed)
+                mask_fresh = (mask is None or index % settings.segmentation_every == 0 or background.pending
+                              or (settings.auto_background and background.auto_armed))
                 if mask_fresh:
                     seg_rgb = cv2.resize(rgb, (256, 144))
                     mask = segmenter.process(seg_rgb, timestamp, (w, h))
                 inference_ms = (time.monotonic() - ai_started) * 1000
                 now = time.monotonic()
                 if previous_enabled != settings.enabled:
-                    effect.restore()
+                    if not privacy_locked:
+                        effect.restore()
                     gate.reset()
                     previous_enabled = settings.enabled
                 status = gate.update(observation.score, now)
@@ -259,19 +291,22 @@ class Pipeline(QThread):
                     )
                     captured_background = background.update_capture(frame, mask, now, person_detected)
                 if captured_background:
-                    effect.restore()
                     gate.reset()
                     self.notice.emit("Đã chụp nền trống")
-                suppress_gesture = False
-                while True:
-                    try:
-                        command, image = self._commands.get_nowait()
-                    except queue.Empty:
-                        break
+                hide, commands = self._take_commands()
+                suppress_gesture = captured_background or hide
+                if hide:
+                    privacy_locked = True
+                    effect.hide(True)
+                    gate.require_release()
+                for command, image in commands:
+                    if hide and command in ("restore", "trigger"):
+                        continue  # F10 wins over conflicting commands for the same frame.
                     if command == "capture":
                         suppress_gesture = True
-                        effect.restore()
-                        gate.reset()
+                        if effect.state.value != "VISIBLE":
+                            effect.hide(background.image is not None)
+                        gate.require_release()
                         background.request(now)
                     elif command == "auto_capture":
                         suppress_gesture = True
@@ -293,6 +328,7 @@ class Pipeline(QThread):
                         self.background_file_status.emit("Đã dùng ảnh nền PNG.")
                     elif command == "restore":
                         suppress_gesture = True
+                        privacy_locked = False
                         effect.restore()
                         # Manual recovery still requires a neutral pose before rearm.
                         gate.require_release()
@@ -301,20 +337,11 @@ class Pipeline(QThread):
                         if not settings.enabled:
                             self.notice.emit("Hãy bật hiệu ứng dịch chuyển trước")
                         elif self._trigger_effect(effect, now, background.image is not None and not background.pending, settings):
+                            privacy_locked = False
                             gate.require_release()
                         else:
                             self.notice.emit("Hãy chụp nền trống trước hoặc chờ hiệu ứng kết thúc")
-                    elif command == "hide":
-                        suppress_gesture = True
-                        if effect.hide(background.image is not None and not background.pending):
-                            settings = replace(settings, enabled=True, complete_hide=True)
-                            self.configure(enabled=True, complete_hide=True)
-                            previous_enabled = True
-                            gate.require_release()
-                            self.notice.emit("Đã ẩn · F8 để hiện ngay")
-                        else:
-                            self.notice.emit("Hãy chụp nền trống trước khi ẩn")
-                if status.triggered and not suppress_gesture and settings.enabled and not background.pending:
+                if status.triggered and not privacy_locked and not suppress_gesture and settings.enabled and not background.pending:
                     if not self._trigger_effect(effect, now, background.image is not None, settings):
                         if background.image is None:
                             self.notice.emit("Đã nhận cử chỉ; hãy chụp nền trống để dịch chuyển")
@@ -324,13 +351,20 @@ class Pipeline(QThread):
                     lighting.reset()
                 elif effect.state.value == "HIDDEN" and mask_fresh and not background_reset_pending and not background.pending:
                     lighting.update(background.image, frame, mask, now)
-                output = effect.render(frame, mask, lighting.image(background.image), now, settings)
+                saved = lighting.image(background.image)
+                if privacy_locked:
+                    # Keep the raw frame out of the renderer, even with effects disabled.
+                    if saved is None and placeholder is None:
+                        placeholder = _privacy_frame(w, h)
+                    output = saved.copy() if saved is not None else placeholder.copy()
+                else:
+                    output = effect.render(frame, mask, saved, now, settings)
                 if settings.mirror:
                     output = cv2.flip(output, 1)
                 self._send_output(output, virtual)
                 # Debug overlays are preview-only, never sent to the virtual camera.
                 preview = output.copy()
-                if settings.debug and effect.state.value == "VISIBLE":
+                if settings.debug and not privacy_locked and effect.state.value == "VISIBLE":
                     overlay = frame.copy()
                     draw_debug(overlay, observation)
                     if settings.mirror:
@@ -351,6 +385,7 @@ class Pipeline(QThread):
                     background.warning, virtual.active, virtual.frames_sent,
                     # Background replaces the array on capture and never edits it in place.
                     saved_background=background.image,
+                    privacy_locked=privacy_locked,
                 )
                 with self._lock:
                     self._packet = packet

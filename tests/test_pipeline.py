@@ -301,3 +301,159 @@ def test_png_background_is_used_for_hide_and_wrong_geometry_keeps_it(monkeypatch
     for output in delivered:
         np.testing.assert_array_equal(output, saved)
     assert worker.take_packet().saved_background is saved
+
+
+def test_start_hidden_blocks_the_first_frame_and_failed_toggle_until_manual_restore(monkeypatch):
+    _, delivered, holder = install_resources(monkeypatch, stop_after=3)
+    native = []
+
+    def send(frame):
+        native.append(frame.copy())
+        if len(native) == 1:
+            worker.command("trigger")  # no background to animate from
+        elif len(native) == 2:
+            worker.command("restore")
+
+    worker = module.Pipeline(Settings(start_hidden=True, auto_background=False, mirror=False, debug=True),
+                             frame_sink=send)
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    worker.run()
+    assert len(delivered) == len(native) == 3
+    for stream in (delivered, native):
+        np.testing.assert_array_equal(stream[0], module._privacy_frame(160, 120))
+        np.testing.assert_array_equal(stream[1], stream[0])
+        np.testing.assert_array_equal(stream[2][0, 0], [10, 30, 60])
+    packet = worker.take_packet()
+    assert packet.state == "VISIBLE" and not packet.privacy_locked and not packet.background_ready
+
+
+def test_hide_wins_over_full_queue_and_debug_even_without_a_background(monkeypatch):
+    _, delivered, holder = install_resources(monkeypatch)
+    worker = module.Pipeline(Settings(enabled=False, debug=True, mirror=False))
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    for _ in range(16):
+        assert worker.command("restore")
+    assert not worker.command("trigger")
+    assert worker.command("hide")
+    worker.run()
+    packet = worker.take_packet()
+    assert packet.privacy_locked and packet.saved_background is None
+    np.testing.assert_array_equal(packet.frame, module._privacy_frame(160, 120))
+    np.testing.assert_array_equal(delivered[0], packet.frame)
+
+
+def test_locked_capture_stays_hidden_through_import_settings_and_gestures(monkeypatch):
+    from types import SimpleNamespace
+
+    _, delivered, holder = install_resources(monkeypatch, stop_after=15)
+    saved = np.full((120, 160, 3), 168, np.uint8)
+    sounds = []
+
+    def send(frame):
+        if len(delivered) == 0:
+            worker.command("use_background", saved)
+            worker.configure(enabled=False)
+        elif len(delivered) == 1:
+            worker.configure(enabled=True)
+        elif len(delivered) == 2:
+            worker.command("capture")
+        elif len(delivered) == 13:
+            worker.command("trigger")
+
+    monkeypatch.setattr(module.GestureGate, "update", lambda *args: SimpleNamespace(
+        triggered=True, label="Test", progress=1, score=1))
+    worker = module.Pipeline(Settings(start_hidden=True, mirror=False, complete_hide=False), frame_sink=send)
+    worker.return_sound.connect(lambda: sounds.append(len(delivered)))
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    worker.run()
+    assert len(delivered) == 15 and not sounds
+    for frame in delivered[1:]:
+        np.testing.assert_array_equal(frame, saved)
+    assert worker.take_packet().privacy_locked
+
+
+def test_locked_automatic_capture_switches_to_room_and_allows_one_animated_return(monkeypatch):
+    from types import SimpleNamespace
+
+    _, delivered, holder = install_resources(monkeypatch, stop_after=41)
+    room = np.full((120, 160, 3), 101, np.uint8)
+    sounds = []
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: len(delivered) / 10))
+
+    def camera_frame(camera, after):
+        if after == 39:
+            worker.command("trigger")
+        return after + 1, time.monotonic(), room if after < 36 else np.full_like(room, 231)
+
+    monkeypatch.setattr(module.Camera, "next_frame", camera_frame)
+    worker = module.Pipeline(Settings(start_hidden=True, fps=60, mirror=False, debug=True))
+    worker.return_sound.connect(lambda: sounds.append(len(delivered)))
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    worker.run()
+    packet = worker.take_packet()
+    assert len(delivered) == 41 and sounds == [39]
+    assert packet.state == "APPEARING" and not packet.privacy_locked
+    np.testing.assert_array_equal(packet.saved_background, room)
+    np.testing.assert_array_equal(delivered[0], module._privacy_frame(160, 120))
+    for output in delivered[35:40]:
+        np.testing.assert_array_equal(output, room)
+    assert int(delivered[-1][0, 0, 0]) > 101
+
+
+def test_locked_reconnect_before_first_capture_restarts_acquisition(monkeypatch):
+    from types import SimpleNamespace
+
+    _, delivered, holder = install_resources(monkeypatch, stop_after=40)
+    room = np.full((120, 160, 3), 120, np.uint8)
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: len(delivered) / 10))
+
+    def camera_frame(camera, after):
+        if len(delivered) == 1:
+            camera.connection = (True, 1)
+            return None
+        camera.connection = (False, int(after > 0))
+        return after + 1, time.monotonic(), room
+
+    monkeypatch.setattr(module.Camera, "next_frame", camera_frame)
+    worker = module.Pipeline(Settings(start_hidden=True, mirror=False, fps=60, debug=True))
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    worker.run()
+    packet = worker.take_packet()
+    assert packet.privacy_locked and packet.background_ready
+    for frame in delivered[:3]:
+        np.testing.assert_array_equal(frame, module._privacy_frame(160, 120))
+    np.testing.assert_array_equal(packet.saved_background, room)
+    np.testing.assert_array_equal(delivered[-1], room)
+
+
+def test_manual_recapture_never_restores_a_hidden_feed(monkeypatch):
+    from types import SimpleNamespace
+
+    _, delivered, holder = install_resources(monkeypatch, stop_after=46)
+    saved = np.full((120, 160, 3), 50, np.uint8)
+    room = np.full_like(saved, 120)
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: len(delivered) / 10))
+
+    def camera_frame(camera, after):
+        if after == 1:
+            worker.command("capture")
+        return after + 1, time.monotonic(), room if 31 <= after <= 42 else np.full_like(saved, 220)
+
+    monkeypatch.setattr(module.Camera, "next_frame", camera_frame)
+    worker = module.Pipeline(Settings(fps=60, mirror=False, segmentation_every=3, auto_background=False))
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    worker.command("use_background", saved)
+    worker.command("trigger")  # ordinary gesture mode, independent of the F10 lock
+    worker.run()
+    assert len(delivered) == 46
+    packet = worker.take_packet()
+    assert packet.state == "HIDDEN" and not packet.privacy_locked
+    np.testing.assert_array_equal(packet.saved_background, room)
+    for index, output in enumerate(delivered):
+        np.testing.assert_array_equal(output, saved if index < 42 else room)
