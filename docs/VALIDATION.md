@@ -1,3 +1,9 @@
+# Kiểm tra phiên bản 0.6.2
+
+- 94 kiểm thử đạt trên Windows. Khi bật **Ẩn ngay khi bật camera**, cả hai đầu ra mô phỏng đều nhận hình ổ khóa từ khung đầu tiên. F8 hiện ngay, F9 chỉ mở khóa khi bắt đầu được hiệu ứng xuất hiện.
+- Kiểm tra F10 khi hàng đợi đầy, mất kết nối trước lần chụp đầu, cử chỉ trong lúc khóa, bật tắt hiệu ứng, nhập PNG và chụp lại nền. Kiểm tra chế độ xem gỡ lỗi không chèn hình gốc khi đang khóa.
+- Dùng hình tổng hợp và thiết bị mô phỏng. Chưa thử khóa ẩn trong cuộc gọi thực tế.
+
 # Kiểm tra phiên bản 0.6.1
 
 - 87 kiểm thử đạt trên Windows. Kiểm thử đọc và ghi PNG kiểm tra điểm ảnh gốc, đường dẫn tiếng Việt, ảnh lỗi và giới hạn kích thước.

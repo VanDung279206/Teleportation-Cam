@@ -33,6 +33,10 @@ Trên Windows 11 x64, giữ mục **Camera ảo Teleportation Cam** trong bộ c
 
 ## Điều khiển hiệu ứng
 
+Muốn vào cuộc gọi khi đang ẩn, bật **Cài đặt → Ẩn ngay khi bật camera** trước khi mở webcam. Tùy chọn này mặc định tắt và áp dụng cho mỗi lần bật camera, kể cả khi cuộc gọi tự bật webcam trên Windows. Trong ứng dụng gọi, chọn camera ảo. Camera vật lý vẫn truyền hình gốc.
+
+**F10** khóa ẩn cho phiên camera hiện tại và tạm dừng cử chỉ. Khi chưa có nền, màn hình hiện biểu tượng ổ khóa. Bạn có thể chụp nền hoặc mở PNG trong lúc ẩn. Kiểm tra ảnh nền trước khi dùng vì ảnh này sẽ được gửi vào cuộc gọi. Nhấn **F8** để hiện ngay hoặc **F9** để hiện kèm hiệu ứng khi đã có nền và bật dịch chuyển.
+
 Bật webcam rồi mở **Camera → Ảnh nền…** để xem ảnh nền gốc. Bấm **Lưu PNG…** để lưu ảnh nền đã chụp vào tệp bạn chọn. Lần sau, chọn **Mở PNG…**, xem trước và bấm **Dùng ảnh này**. Ảnh cần khớp kích thước khung hình. Dùng lại ảnh khi camera và góc đặt vẫn phù hợp.
 
 Ứng dụng chỉ ghi ảnh nền ra đĩa khi bạn chọn lưu. Khi dừng camera, ảnh nền của phiên hiện tại được xóa khỏi bộ nhớ. Tệp PNG bạn đã lưu vẫn nằm ở thư mục bạn chọn.
@@ -40,7 +44,7 @@ Bật webcam rồi mở **Camera → Ảnh nền…** để xem ảnh nền gố
 | Phím | Thao tác |
 | --- | --- |
 | F9 | Biến mất / xuất hiện có hiệu ứng |
-| F10 | Ẩn ngay bằng ảnh nền đã chụp |
+| F10 | Khóa ẩn ngay, kể cả khi chưa có ảnh nền |
 | F8 | Hiện ngay, bỏ qua hiệu ứng và âm thanh |
 | Ctrl+B | Chụp nền thủ công sau 3 giây |
 

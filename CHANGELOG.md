@@ -1,5 +1,11 @@
 # Các phiên bản
 
+## 0.6.2
+
+- Thêm **Ẩn ngay khi bật camera** trong Cài đặt. Khi chưa có ảnh nền, camera ảo hiển thị biểu tượng ổ khóa.
+- F10 khóa ẩn và tạm dừng cử chỉ. F8 hiện ngay, F9 hiện với hiệu ứng khi có nền và đang bật dịch chuyển.
+- Chụp lại nền khi đang ẩn giữ nguyên trạng thái ẩn. F10 giữ nguyên các tùy chọn hiệu ứng của bạn.
+
 ## 0.6.1
 
 - Lưu ảnh nền thành PNG và dùng lại trong phiên khác. Xem trước ảnh nhập và xác nhận trước khi dùng.
