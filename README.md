@@ -39,7 +39,15 @@ Muốn vào cuộc gọi khi đang ẩn, bật **Cài đặt → Ẩn ngay khi b
 
 Bật webcam rồi mở **Camera → Ảnh nền…** để xem ảnh nền gốc. Bấm **Lưu PNG…** để lưu ảnh nền đã chụp vào tệp bạn chọn. Lần sau, chọn **Mở PNG…**, xem trước và bấm **Dùng ảnh này**. Ảnh cần khớp kích thước khung hình. Dùng lại ảnh khi camera và góc đặt vẫn phù hợp.
 
-Ứng dụng chỉ ghi ảnh nền ra đĩa khi bạn chọn lưu. Khi dừng camera, ảnh nền của phiên hiện tại được xóa khỏi bộ nhớ. Tệp PNG bạn đã lưu vẫn nằm ở thư mục bạn chọn.
+### Nhớ nền riêng cho từng webcam
+
+1. Chụp nền trống hoặc dùng một ảnh PNG. Trong **Camera → Ảnh nền…**, kiểm tra ảnh rồi bấm **Nhớ nền này**.
+2. Lần sau, ứng dụng tự nạp ảnh nếu đúng webcam và độ phân giải. Bật thêm **Cài đặt → Ẩn ngay khi bật camera** nếu muốn gửi nền từ khung hình đầu tiên. Khi ảnh lỗi hoặc sai kích thước, chế độ ẩn giữ hình ổ khóa trong lúc chờ nền mới.
+3. Khi đổi góc máy, chụp lại nền và chọn **Thay nền đã nhớ**. Để dùng lại bản cũ trong phiên hiện tại, bấm **Xem lại → Dùng ảnh này**.
+
+Ứng dụng chỉ lưu bản sao PNG trong thư mục dữ liệu cục bộ `backgrounds` khi bạn chọn nhớ nền. Bạn có thể chọn webcam và mở **Ảnh nền… → Quên nền** ngay cả khi camera tắt. Thao tác này xóa bản sao trên máy, giữ nguyên ảnh đang dùng trong phiên và các tệp PNG đã xuất riêng.
+
+Tính năng nhớ nền cần webcam có định danh ổn định trên macOS hoặc ở chế độ **Dùng chung** trên Windows. Chế độ **Tương thích** vẫn hỗ trợ mở và lưu PNG thủ công.
 
 | Phím | Thao tác |
 | --- | --- |

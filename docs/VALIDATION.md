@@ -1,3 +1,9 @@
+# Kiểm tra phiên bản 0.6.3
+
+- 103 kiểm thử đạt trên Windows. Với chế độ ẩn khi bật camera, hai đầu ra mô phỏng nhận nền đã nhớ từ khung đầu tiên, kể cả khi bật lật gương và chế độ gỡ lỗi.
+- Kiểm tra webcam trùng tên, thay đổi thứ tự thiết bị, ảnh thiếu, hỏng, sai kích thước và chế độ Tương thích. Ứng dụng giữ hình ổ khóa khi chưa có nền hợp lệ và người dùng chọn ẩn khi bật camera.
+- Kiểm tra lưu, xem lại và quên nền bằng ảnh mẫu. Xóa bản đã nhớ không làm đổi hình đang truyền. Chưa thử tính năng trong cuộc gọi thật.
+
 # Kiểm tra phiên bản 0.6.2
 
 - 94 kiểm thử đạt trên Windows. Khi bật **Ẩn ngay khi bật camera**, cả hai đầu ra mô phỏng đều nhận hình ổ khóa từ khung đầu tiên. F8 hiện ngay, F9 chỉ mở khóa khi bắt đầu được hiệu ứng xuất hiện.

@@ -1,5 +1,10 @@
 # Các phiên bản
 
+## 0.6.3
+
+- **Camera → Ảnh nền… → Nhớ nền này** lưu một ảnh riêng cho webcam đang dùng. Ảnh được nạp từ khung hình đầu tiên khi đúng thiết bị và kích thước.
+- Có thể xem và xóa nền đã nhớ khi camera tắt. Chụp lại nền trong phiên chỉ thay bản đã nhớ khi bạn chọn **Thay nền đã nhớ**.
+
 ## 0.6.2
 
 - Thêm **Ẩn ngay khi bật camera** trong Cài đặt. Khi chưa có ảnh nền, camera ảo hiển thị biểu tượng ổ khóa.
