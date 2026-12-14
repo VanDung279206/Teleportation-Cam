@@ -2,7 +2,9 @@
 import time
 
 import numpy as np
+import pytest
 
+from animecam.background_file import camera_background_path, write_background
 from animecam.config import Settings
 import animecam.pipeline as module
 from animecam.tracking import Observation
@@ -457,3 +459,79 @@ def test_manual_recapture_never_restores_a_hidden_feed(monkeypatch):
     np.testing.assert_array_equal(packet.saved_background, room)
     for index, output in enumerate(delivered):
         np.testing.assert_array_equal(output, saved if index < 42 else room)
+
+
+def test_remembered_background_reaches_both_outputs_from_first_locked_frame(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    _, delivered, holder = install_resources(monkeypatch, stop_after=40)
+    native = []
+    settings = Settings(camera_device_id="usb-a", start_hidden=True, mirror=True, debug=True, fps=60)
+    saved = np.full((120, 160, 3), 160, np.uint8)
+    saved[:, :20] = 100
+    write_background(camera_background_path(tmp_path, settings), saved)
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: len(delivered) / 10))
+    worker = module.Pipeline(settings, background_dir=tmp_path, frame_sink=native.append)
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    worker.run()
+    packet = worker.take_packet()
+    assert packet.privacy_locked and packet.background_ready
+    np.testing.assert_array_equal(packet.saved_background, saved)
+    assert len(delivered) == len(native) == 40
+    for image in delivered + native:
+        np.testing.assert_array_equal(image, saved[:, ::-1])
+
+
+@pytest.mark.parametrize("case", ["missing", "other-device", "bad-png", "wrong-size", "compatibility"])
+def test_invalid_remembered_background_keeps_lock_without_rewriting_disk(monkeypatch, tmp_path, case):
+    from dataclasses import replace
+
+    _, delivered, holder = install_resources(monkeypatch)
+    settings = Settings(camera_device_id="usb-a", start_hidden=True, mirror=False)
+    path = camera_background_path(tmp_path, settings)
+    if case == "bad-png":
+        path.write_bytes(b"invalid")
+    elif case != "missing":
+        shape = (60, 80, 3) if case == "wrong-size" else (120, 160, 3)
+        write_background(path, np.full(shape, 180, np.uint8))
+    before = path.read_bytes() if path.exists() else None
+    if case == "other-device":
+        settings = replace(settings, camera_device_id="usb-b")
+    elif case == "compatibility":
+        settings = replace(settings, camera_mode="compatibility")
+    worker = module.Pipeline(settings, background_dir=tmp_path)
+    holder["worker"] = worker
+    notices = []
+    worker.notice.connect(notices.append)
+    worker.command("virtual_start")
+    worker.run()
+    packet = worker.take_packet()
+    assert packet.privacy_locked and not packet.background_ready
+    np.testing.assert_array_equal(delivered[0], module._privacy_frame(160, 120))
+    if case == "wrong-size":
+        assert "80 × 60" in notices[-1] and "160 × 120" in notices[-1]
+    assert (path.read_bytes() if path.exists() else None) == before
+
+
+def test_stored_background_does_not_force_hiding_or_override_manual_choice(monkeypatch, tmp_path):
+    _, delivered, holder = install_resources(monkeypatch, stop_after=2)
+    settings = Settings(camera_device_id="usb-a", auto_background=False)
+    path = camera_background_path(tmp_path, settings)
+    saved = np.full((120, 160, 3), 160, np.uint8)
+    other = np.full_like(saved, 80)
+    write_background(path, saved)
+    original = path.read_bytes()
+
+    def send(frame):
+        if not delivered:
+            worker.command("use_background", other)
+            worker.command("hide")
+
+    worker = module.Pipeline(settings, background_dir=tmp_path, frame_sink=send)
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    worker.run()
+    np.testing.assert_array_equal(delivered[0][0, 0], [10, 30, 60])
+    np.testing.assert_array_equal(delivered[1], other)
+    assert path.read_bytes() == original

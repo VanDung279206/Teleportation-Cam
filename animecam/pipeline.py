@@ -10,6 +10,7 @@ import numpy as np
 from PySide6.QtCore import QThread, Signal
 
 from animecam.background import Background
+from animecam.background_file import camera_background_path, read_background
 from animecam.camera import Camera
 from animecam.config import Settings
 from animecam.effects import InstantTransmission
@@ -64,7 +65,7 @@ class Pipeline(QThread):
     background_file_status = Signal(str)
 
     def __init__(self, settings: Settings, parent=None, effect_factory: Callable[[], Effect] = InstantTransmission,
-                 *, frame_sink=None):
+                 *, frame_sink=None, background_dir=None):
         super().__init__(parent)
         self._settings = settings
         self._lock = threading.Lock()
@@ -74,6 +75,7 @@ class Pipeline(QThread):
         self._packet = None
         self._effect_factory = effect_factory
         self._frame_sink = frame_sink
+        self._background_path = camera_background_path(background_dir, settings)
         self._virtual_command = None
 
     def configure(self, **changes):
@@ -109,6 +111,24 @@ class Pipeline(QThread):
         with self._lock:
             packet, self._packet = self._packet, None
         return packet
+
+    def _prepare_background(self, background, size, auto):
+        # Only the initial frame of a new camera session can load a stored image.
+        # A later reconnect or format change must not replace the active background.
+        if self._background_path is not None:
+            try:
+                image = read_background(self._background_path, expected_size=size)
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError) as exc:
+                self.notice.emit(str(exc) if isinstance(exc, ValueError) else "Không đọc được nền đã lưu.")
+                return
+            else:
+                background.use_image(image, "Đang dùng nền đã lưu")
+                self.notice.emit("Đã nạp nền của webcam này.")
+                return
+        self.notice.emit("Webcam đã bật. Rời khung hình để tự chụp nền trống." if auto
+                         else "Webcam đã bật. Hãy chụp nền trống để bật dịch chuyển.")
 
     def _trigger_effect(self, effect, now, ready, settings):
         returning = effect.state.value == "HIDDEN"
@@ -223,8 +243,7 @@ class Pipeline(QThread):
                 if output_size is None:
                     output_size = (w, h)
                     source_size = (w, h)
-                    self.notice.emit("Webcam đã bật. Rời khung hình để tự chụp nền trống." if settings.auto_background
-                                     else "Webcam đã bật. Hãy chụp nền trống để bật dịch chuyển.")
+                    self._prepare_background(background, source_size, settings.auto_background)
                 elif current_generation != generation or source_size != (w, h):
                     if settings.camera_mode != "shared":
                         raise RuntimeError("Webcam đã đổi độ phân giải. Hãy bật lại camera và chụp lại nền.")
