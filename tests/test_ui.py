@@ -345,3 +345,61 @@ def test_open_png_previews_first_and_applies_only_on_confirmation(monkeypatch, t
         window.worker = None
         window.close()
         app.processEvents()
+
+
+def test_remember_preview_and_forget_are_explicit_and_do_not_change_live_output(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    import animecam.ui as module
+    from animecam.background_file import camera_background_path, read_background
+    from animecam.shared_camera import CameraDevice
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(module, "list_cameras", lambda: [CameraDevice("a", "USB"), CameraDevice("b", "USB")])
+    monkeypatch.setattr(MainWindow, "_named_cameras", lambda self: True)
+    window = MainWindow(persist=False)
+    window._background_dir = tmp_path / "nền"
+    saved = np.full((120, 160, 3), 105, np.uint8)
+    current = np.full_like(saved, 210)
+    path = camera_background_path(window._background_dir, window.settings)
+    window.worker = SimpleNamespace(take_packet=lambda: None)
+    window._background_input_ready = True
+    window.saved_background = saved
+    try:
+        window._show_background()
+        assert not path.exists() and not window.forget_button.isVisible()
+        window.remember_button.click()
+        np.testing.assert_array_equal(read_background(path), saved)
+        assert window.forget_button.isVisible()
+        window.saved_background = current
+        window._refresh_background_preview()
+        window.recall_button.click()
+        assert window.background_view.image.pixelColor(0, 0).red() == 105
+        assert window.saved_background is current and not window.remember_button.isEnabled()
+        window.forget_button.click()
+        assert not path.exists() and window.saved_background is current
+        assert window.background_view.image.pixelColor(0, 0).red() == 210
+
+        window._show_background()
+        window.remember_button.click()
+        np.testing.assert_array_equal(read_background(path), current)
+        window.worker = None
+        window._background_input_ready = False
+        window.saved_background = None
+        window._sync_idle_background()
+        assert "Đã nhớ" in window.background_label.text()
+        window.view_background_button.click()
+        assert window.background_view.image.pixelColor(0, 0).red() == 210
+        assert not window.open_background_button.isVisible()
+        window.camera_combo.setCurrentIndex(1)
+        assert not window.background_window.isVisible() and not window.view_background_button.isEnabled()
+        window.camera_combo.setCurrentIndex(0)
+        window.view_background_button.click()
+        window.forget_button.click()
+        assert not path.exists() and not window.view_background_button.isEnabled()
+    finally:
+        window.worker = None
+        window.close()
+        app.processEvents()

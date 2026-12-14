@@ -3,7 +3,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import Qt, QSettings, QTimer, Signal, QLocale, QSignalBlocker
+from PySide6.QtCore import Qt, QSettings, QTimer, Signal, QLocale, QSignalBlocker, QStandardPaths
 from PySide6.QtGui import QColor, QImage, QPainter, QShortcut, QKeySequence, QIcon, QAction, QFont
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from animecam.config import Settings, resource_root
 from animecam import __version__
-from animecam.background_file import read_background, write_background
+from animecam.background_file import camera_background_path, read_background, write_background
 from animecam.pipeline import Pipeline
 from animecam.sound import SoundPlayer
 from animecam.desktop import startup_enabled, set_startup, validated_request
@@ -158,6 +158,8 @@ class MainWindow(QMainWindow):
         self.resize(1180, 740)
         self.setMinimumSize(1000, 680)
         self.preferences = QSettings("AnimeCamFX", "AnimeCamFX") if persist else None
+        local_data = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+        self._background_dir = Path(local_data) / "backgrounds" if persist and local_data else None
         self.settings = self._load()
         self.worker = None
         self._closing = False
@@ -187,6 +189,19 @@ class MainWindow(QMainWindow):
         background_layout.addWidget(self.background_view, 1)
         self.background_feedback = label("", "muted", True)
         background_layout.addWidget(self.background_feedback)
+        remembered = QHBoxLayout()
+        self.remembered_label = label("", "muted", True)
+        remembered.addWidget(self.remembered_label, 1)
+        self.recall_button = button("Xem lại", self._recall_background)
+        self.recall_button.setToolTip("Xem nền đã nhớ trước khi dùng lại.")
+        self.remember_button = button("Nhớ nền này", self._remember_background)
+        self.remember_button.setToolTip("Lưu một bản trên máy để tự dùng khi bật lại webcam này.")
+        self.forget_button = button("Quên nền", self._forget_background)
+        self.forget_button.setToolTip("Xóa bản ứng dụng đã nhớ. Giữ nguyên nền đang dùng và tệp PNG đã xuất.")
+        remembered.addWidget(self.recall_button)
+        remembered.addWidget(self.remember_button)
+        remembered.addWidget(self.forget_button)
+        background_layout.addLayout(remembered)
         background_actions = QHBoxLayout()
         self.open_background_button = button("Mở PNG…", self._open_background_file)
         self.use_background_button = button("Dùng ảnh này", self._use_background_file)
@@ -362,7 +377,6 @@ class MainWindow(QMainWindow):
             self.fps_spin.hide()
         else:
             form.addRow("FPS", self.fps_spin)
-        self._camera_mode_changed()
         cl.addLayout(form)
         self.mirror = QCheckBox("Lật gương")
         self.mirror.setToolTip("Áp dụng cho cả xem trước và hình xuất")
@@ -384,13 +398,11 @@ class MainWindow(QMainWindow):
         cl.addWidget(self.adapt_background_light)
         self.auto_capture_button = button("Chờ chụp nền mới", lambda: self._command("auto_capture"))
         cl.addWidget(self.auto_capture_button)
-        background_hint = ("Rời khung hình 2 giây, giữ camera cố định."
-                           if self.settings.auto_background else "Bấm chụp rồi rời khung hình trong 3 giây.")
-        self.background_label = label(background_hint, "muted", True)
+        self.background_label = label("", "muted", True)
         background_row = QHBoxLayout()
         background_row.addWidget(self.background_label, 1)
         self.view_background_button = button("Ảnh nền…", self._show_background)
-        self.view_background_button.setEnabled(False)
+        self._camera_mode_changed()
         background_row.addWidget(self.view_background_button)
         cl.addLayout(background_row)
         add_tab("Camera", camera_card)
@@ -574,6 +586,8 @@ class MainWindow(QMainWindow):
     def _auto_background_changed(self, enabled):
         self._change(auto_background=enabled)
         self.auto_capture_button.setEnabled(enabled and self.worker is not None)
+        if self.worker is None:
+            self._update_idle_background_hint()
 
     @property
     def has_tray(self):
@@ -681,6 +695,7 @@ class MainWindow(QMainWindow):
                 for index in range(10):
                     self.camera_combo.addItem(f"Camera {index}", index)
                 self.camera_combo.setCurrentIndex(max(0, min(self.settings.camera_index, 9)))
+                self._sync_idle_background()
                 return
             try:
                 devices = list_cameras()
@@ -720,6 +735,31 @@ class MainWindow(QMainWindow):
             name = self._camera_names[device]
             if (device, name) != (self.settings.camera_device_id, self.settings.camera_device_name):
                 self._change(camera_device_id=device, camera_device_name=name)
+        self._sync_idle_background()
+
+    def _sync_idle_background(self):
+        if self.worker is not None:
+            return
+        self.background_window.close()
+        self._update_idle_background_hint()
+
+    def _update_idle_background_hint(self):
+        path = camera_background_path(self._background_dir, self.settings)
+        remembered = self._has_remembered_background(path)
+        self.view_background_button.setEnabled(remembered)
+        if remembered:
+            self.background_label.setText("Đã nhớ nền cho webcam này.")
+        elif self.settings.auto_background:
+            self.background_label.setText("Rời khung hình 2 giây, giữ camera cố định.")
+        else:
+            self.background_label.setText("Bấm chụp rồi rời khung hình trong 3 giây.")
+
+    @staticmethod
+    def _has_remembered_background(path):
+        try:
+            return path is not None and path.is_file()
+        except OSError:
+            return False
 
     def _set_running(self, running):
         self.camera_combo.setEnabled(not running)
@@ -778,20 +818,76 @@ class MainWindow(QMainWindow):
     def _refresh_background_preview(self):
         pending = self._pending_background
         preview = self.saved_background if pending is None else pending
+        path = camera_background_path(self._background_dir, self.settings)
+        remembered = self._has_remembered_background(path)
+        if self.worker is None and remembered:
+            try:
+                preview = read_background(path)
+            except (OSError, ValueError):
+                self.background_feedback.setText("Không đọc được nền đã lưu.")
+        self.remembered_label.setText("Nền đã nhớ" if remembered else "Tự dùng khi bật lại webcam")
+        online = self.worker is not None
+        self.recall_button.setVisible(remembered and online)
+        self.recall_button.setEnabled(self._background_input_ready)
+        self.remember_button.setVisible(path is not None and online)
+        self.remember_button.setText("Thay nền đã nhớ" if remembered else "Nhớ nền này")
+        self.remember_button.setEnabled(self._background_input_ready and pending is None and self.saved_background is not None)
+        self.remembered_label.setVisible(path is not None)
+        self.forget_button.setVisible(remembered)
         if preview is None:
             self.background_view.clear()
         else:
             self.background_view.set_frame(preview, mirror=self.settings.mirror)
+        for action in (self.open_background_button, self.use_background_button, self.save_background_button):
+            action.setVisible(online)
         self.open_background_button.setEnabled(self._background_input_ready)
         self.use_background_button.setEnabled(self._background_input_ready and pending is not None)
         self.save_background_button.setEnabled(pending is None and self.saved_background is not None)
 
-    def _open_background_file(self):
-        path, _ = QFileDialog.getOpenFileName(self.background_window, "Mở ảnh nền", "", "Ảnh PNG (*.png)")
-        if not path:
+    def _remember_background(self):
+        path = camera_background_path(self._background_dir, self.settings)
+        image = self.saved_background
+        if path is None or image is None or self._pending_background is not None or not self._background_input_ready:
             return
         try:
-            image = read_background(Path(path))
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            write_background(path, image)
+        except (OSError, ValueError):
+            self.background_feedback.setText("Không lưu được nền cho webcam này.")
+            return
+        self.background_feedback.setText("Lần sau webcam sẽ dùng ảnh này.")
+        self._refresh_background_preview()
+
+    def _forget_background(self):
+        path = camera_background_path(self._background_dir, self.settings)
+        if path is None:
+            return
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            self.background_feedback.setText("Không xóa được nền đã lưu.")
+            return
+        if self.worker is None:
+            self._sync_idle_background()
+            self.status.setText("Đã quên nền của webcam này.")
+        else:
+            self._pending_background = None
+            self.background_feedback.setText("Đã quên nền. Phiên này vẫn dùng ảnh hiện tại.")
+            self._refresh_background_preview()
+
+    def _open_background_file(self):
+        path, _ = QFileDialog.getOpenFileName(self.background_window, "Mở ảnh nền", "", "Ảnh PNG (*.png)")
+        if path and self._background_input_ready:
+            self._preview_background_file(Path(path))
+
+    def _recall_background(self):
+        path = camera_background_path(self._background_dir, self.settings)
+        if path is not None and self._background_input_ready:
+            self._preview_background_file(path)
+
+    def _preview_background_file(self, path):
+        try:
+            image = read_background(path)
         except (OSError, ValueError) as exc:
             self._pending_background = None
             self._refresh_background_preview()
@@ -878,8 +974,11 @@ class MainWindow(QMainWindow):
             if not self.camera_combo.currentData():
                 self._error("Hãy kết nối webcam, bấm Làm mới rồi chọn thiết bị.")
                 return
+        self.background_window.close()
+        self.view_background_button.setEnabled(False)
         self.windows_output.set_forwarding(True)
-        self.worker = Pipeline(self.settings, self, frame_sink=self.windows_output.send)
+        self.worker = Pipeline(self.settings, self, frame_sink=self.windows_output.send,
+                               background_dir=self._background_dir)
         self.worker.error.connect(self._error)
         self.worker.notice.connect(self.status.setText)
         self.worker.background_file_status.connect(self.background_feedback.setText)
@@ -1012,11 +1111,9 @@ class MainWindow(QMainWindow):
         self._pending_background = None
         self._background_input_ready = False
         self.background_view.clear()
-        self.background_window.close()
-        self.view_background_button.setEnabled(False)
+        self._sync_idle_background()
         self.progress.setValue(0)
         self.gesture_label.setText("Đang chờ camera")
-        self.background_label.setText("Bật camera để chụp nền mới.")
         if not self._closing:
             self.status.setText("Đã nhả webcam cho ứng dụng khác.")
         if self._closing:
