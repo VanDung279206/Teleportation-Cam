@@ -1,18 +1,32 @@
-"""Explicit, lossless PNG import/export for empty-room backgrounds."""
+"""Lossless PNG import/export and opt-in, device-specific backgrounds."""
+import hashlib
 from pathlib import Path
 import struct
+import sys
 from tempfile import NamedTemporaryFile
 
 import cv2
 import numpy as np
 
+from animecam.config import Settings
 
 PNG_HEADER = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"
 MAX_PIXELS = 16 * 1024 * 1024
 MAX_FILE_BYTES = 64 * 1024 * 1024
 
 
-def read_background(path: Path) -> np.ndarray:
+def camera_background_path(directory: Path | None, settings: Settings) -> Path | None:
+    """A name or an enumeration index can move to a different physical camera."""
+    identifier = settings.camera_device_id
+    if directory is None or settings.camera_mode != "shared" or not identifier:
+        return None
+    if sys.platform == "win32":
+        identifier = identifier.casefold()
+    key = hashlib.sha256(identifier.encode("utf-8")).hexdigest()
+    return directory / f"{key}.png"
+
+
+def read_background(path: Path, *, expected_size: tuple[int, int] | None = None) -> np.ndarray:
     with path.open("rb") as stream:
         header = stream.read(24)
         if len(header) != 24 or not header.startswith(PNG_HEADER):
@@ -20,6 +34,9 @@ def read_background(path: Path) -> np.ndarray:
         width, height = struct.unpack(">II", header[16:24])
         if not width or not height or width * height > MAX_PIXELS:
             raise ValueError("Kích thước ảnh PNG vượt giới hạn.")
+        if expected_size is not None and (width, height) != expected_size:
+            w, h = expected_size
+            raise ValueError(f"Nền đã lưu {width} × {height} không khớp webcam {w} × {h}.")
         data = stream.read(MAX_FILE_BYTES - len(header) + 1)
     if len(header) + len(data) > MAX_FILE_BYTES:
         raise ValueError("Tệp PNG lớn hơn 64 MiB.")

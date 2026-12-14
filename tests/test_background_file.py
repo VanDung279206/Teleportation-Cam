@@ -3,7 +3,22 @@ import struct
 import numpy as np
 import pytest
 
-from animecam.background_file import PNG_HEADER, read_background, write_background
+from animecam.background_file import PNG_HEADER, camera_background_path, read_background, write_background
+from animecam.config import Settings
+
+
+def test_remembered_background_uses_stable_device_identity_only(tmp_path):
+    from dataclasses import replace
+
+    camera = Settings(camera_device_id="../usb\\phòng A", camera_device_name="Camera USB")
+    first = camera_background_path(tmp_path, camera)
+    assert first.parent == tmp_path and first.suffix == ".png" and len(first.stem) == 64
+    assert camera_background_path(tmp_path, replace(camera, camera_index=4, camera_device_name="New")) == first
+    assert camera_background_path(tmp_path, replace(camera, camera_device_id="other")) != first
+    assert camera_background_path(tmp_path, replace(camera, camera_mode="compatibility")) is None
+    assert camera_background_path(tmp_path, Settings()) is None
+    assert camera_background_path(None, camera) is None
+    assert not list(tmp_path.iterdir())
 
 
 def test_png_round_trip_preserves_original_pixels_and_overwrites_atomically(tmp_path):
