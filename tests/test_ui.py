@@ -403,3 +403,73 @@ def test_remember_preview_and_forget_are_explicit_and_do_not_change_live_output(
         window.worker = None
         window.close()
         app.processEvents()
+
+
+def test_room_scan_dialog_requires_review_supports_retry_and_cancels_on_close():
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from animecam.pipeline import Packet
+    from animecam.room_scan import ScanPreview
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(persist=False)
+    calls = []
+    frame = np.full((120, 160, 3), 120, np.uint8)
+    packet = Packet(frame, frame, 30, 1, 2, "HIDDEN", "", 0, 0, "", False, "", False, 0, privacy_locked=True)
+    window.worker = SimpleNamespace(take_packet=lambda: packet, command=lambda *args: calls.append(args))
+    try:
+        window._poll()
+        window.scan_button.click()
+        dialog = window.scan_window
+        session = dialog.session
+        assert dialog.isVisible() and calls == [("scan_start", session)]
+        packet.scan_preview = ScanPreview(session, frame, 0.95, "Vùng thiếu")
+        window._poll()
+        assert dialog.progress.value() == 95 and not dialog.apply_button.isEnabled()
+        assert not window.capture_button.isEnabled() and not window.teleport_button.isEnabled()
+        dialog.fill.click()
+        assert calls[-1] == ("scan_fill", session)
+        packet.scan_preview = ScanPreview(session, frame, 0.95, "Kiểm tra", ready=True, filled=True)
+        window._poll()
+        assert dialog.apply_button.isEnabled()
+        dialog.retry.click()
+        window._poll()
+        assert dialog.session is not session and not dialog.apply_button.isEnabled()
+        new = dialog.session
+        packet.scan_preview = ScanPreview(new, frame, 1, "Xong", ready=True)
+        window._poll()
+        dialog.apply_button.click()
+        assert calls[-1] == ("scan_use", packet.scan_preview)
+        dialog.complete(new, "Đã dùng nền vừa quét.")
+        assert not dialog.isVisible() and dialog.view.image.isNull()
+        window.scan_button.click()
+        session = dialog.session
+        dialog.reject()
+        assert calls[-1] == ("scan_cancel", session)
+    finally:
+        window.worker = None
+        window.close()
+        app.processEvents()
+
+
+def test_scan_selection_respects_mirroring_and_black_bars():
+    import numpy as np
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from animecam.ui import ScanView
+
+    view = ScanView()
+    view.resize(400, 300)
+    view.set_frame(np.zeros((100, 200, 3), np.uint8))
+    view.set_editable(True)
+    view.mirror = True
+    bounds = []
+    view.selected.connect(bounds.append)
+    for y in (10, 50):
+        QTest.mousePress(view, Qt.MouseButton.LeftButton, pos=QPoint(40, y))
+        QTest.mouseRelease(view, Qt.MouseButton.LeftButton, pos=QPoint(119, 149))
+    assert len(bounds) == 1
+    np.testing.assert_allclose(bounds[0], (0.7, 0, 0.9, 0.5))
+    view.close()

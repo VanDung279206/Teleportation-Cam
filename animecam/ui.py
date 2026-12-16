@@ -3,13 +3,13 @@ from dataclasses import asdict, replace
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import Qt, QSettings, QTimer, Signal, QLocale, QSignalBlocker, QStandardPaths
+from PySide6.QtCore import Qt, QSettings, QTimer, Signal, QLocale, QSignalBlocker, QStandardPaths, QRect
 from PySide6.QtGui import QColor, QImage, QPainter, QShortcut, QKeySequence, QIcon, QAction, QFont
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
     QFormLayout, QFrame, QHBoxLayout, QLabel, QMainWindow,
     QMessageBox, QProgressBar, QPushButton, QScrollArea, QSlider,
-    QSpinBox, QVBoxLayout, QWidget, QTabWidget, QFileDialog, QSystemTrayIcon, QMenu, QToolTip,
+    QSpinBox, QVBoxLayout, QWidget, QTabWidget, QFileDialog, QSystemTrayIcon, QMenu, QToolTip, QRubberBand,
 )
 
 from animecam.config import Settings, resource_root
@@ -149,6 +149,168 @@ class OutputWindow(QDialog):
         layout.addWidget(self.video)
 
 
+class ScanView(VideoView):
+    selected = Signal(object)
+
+    def __init__(self):
+        super().__init__(empty_message="Đang chuẩn bị…")
+        self.band = QRubberBand(QRubberBand.Shape.Rectangle, self)
+        self.origin = None
+        self.mirror = self.editable = False
+
+    def set_editable(self, enabled):
+        self.editable = enabled
+        self.setCursor(Qt.CursorShape.CrossCursor if enabled else Qt.CursorShape.ArrowCursor)
+        self.origin = None
+        self.band.hide()
+
+    def _image_rect(self):
+        size = self.image.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        x, y = (self.width() - size.width()) // 2, (self.height() - size.height()) // 2
+        return self.rect().adjusted(x, y, -x, -y)
+
+    def mousePressEvent(self, event):
+        point = event.position().toPoint()
+        if self.editable and event.button() == Qt.MouseButton.LeftButton and self._image_rect().contains(point):
+            self.origin = point
+            self.band.setGeometry(QRect(self.origin, self.origin))
+            self.band.show()
+
+    def mouseMoveEvent(self, event):
+        if self.origin is not None:
+            area = QRect(self.origin, event.position().toPoint()).normalized()
+            self.band.setGeometry(area.intersected(self._image_rect()))
+
+    def mouseReleaseEvent(self, event):
+        if self.origin is None:
+            return
+        rect = self._image_rect()
+        area = QRect(self.origin, event.position().toPoint()).normalized().intersected(rect)
+        self.origin = None
+        self.band.hide()
+        if min(area.width(), area.height()) < 5:
+            return
+        x = (area.x() - rect.x()) / rect.width()
+        y = (area.y() - rect.y()) / rect.height()
+        right = (area.right() + 1 - rect.x()) / rect.width()
+        bottom = (area.bottom() + 1 - rect.y()) / rect.height()
+        if self.mirror:
+            x, right = 1 - right, 1 - x
+        self.selected.emit((x, y, right, bottom))
+
+
+class ScanDialog(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Quét nền tại chỗ")
+        self.resize(760, 550)
+        self.session = None
+        self.preview = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+        header = QHBoxLayout()
+        self.hint = label("", "section", True)
+        self.percent = label("", "section")
+        header.addWidget(self.hint, 1)
+        header.addWidget(self.percent)
+        layout.addLayout(header)
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(False)
+        layout.addWidget(self.progress)
+        self.view = ScanView()
+        self.view.selected.connect(self._rescan)
+        layout.addWidget(self.view, 1)
+        self.output_hint = label("", "muted", True)
+        layout.addWidget(self.output_hint)
+        actions = QHBoxLayout()
+        self.retry = button("Quét lại", self.begin)
+        self.fill = button("Vá vùng thiếu", self._fill)
+        self.fill.setToolTip("Ước lượng vùng còn thiếu từ các điểm ảnh xung quanh.")
+        self.apply_button = button("Dùng nền này", self._apply, "primary")
+        for control in (self.retry, self.fill, self.apply_button):
+            control.setAutoDefault(False)
+        actions.addWidget(self.retry)
+        actions.addWidget(self.fill)
+        actions.addStretch()
+        actions.addWidget(button("Hủy", self.reject))
+        actions.addWidget(self.apply_button)
+        layout.addLayout(actions)
+        self.finished.connect(self._discard)
+        shortcut = QShortcut(QKeySequence("F10"), self)
+        shortcut.activated.connect(lambda: parent._command("hide"))
+
+    def begin(self):
+        worker = self.parent().worker
+        if worker is None:
+            return
+        self.session = object()
+        self.preview = None
+        self.hint.setText("Giữ webcam cố định, nghiêng người sang một bên.")
+        self.percent.setText("0%")
+        self.progress.setValue(0)
+        self.output_hint.setText("Bản quét chỉ hiển thị trong cửa sổ này.")
+        self.view.clear()
+        self.view.set_editable(False)
+        self.fill.hide()
+        self.apply_button.setEnabled(False)
+        worker.command("scan_start", self.session)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def display(self, packet):
+        preview = packet.scan_preview
+        if preview is None or preview.session is not self.session:
+            return
+        if packet.privacy_locked:
+            self.output_hint.setText("Đã khóa ẩn. Bản quét đang được xem trước.")
+        elif packet.state == "VISIBLE":
+            self.output_hint.setText("Camera đang hiện hình trực tiếp. Bấm F10 để khóa ẩn.")
+        else:
+            self.output_hint.setText("Bản quét chỉ hiển thị trong cửa sổ này.")
+        mirror = self.parent().settings.mirror
+        if self.preview is preview and mirror == self.view.mirror:
+            return
+        self.preview = preview
+        self.view.mirror = mirror
+        self.view.set_frame(preview.image, mirror=mirror)
+        self.view.set_editable(preview.ready)
+        percent = int(100 * preview.coverage)
+        self.percent.setText(f"{percent}% đã quét" if preview.filled else f"{percent}%")
+        self.progress.setValue(percent)
+        self.hint.setText(preview.hint)
+        self.fill.setVisible(preview.can_fill)
+        self.apply_button.setEnabled(preview.ready)
+
+    def _fill(self):
+        if self.session is not None and self.parent().worker is not None:
+            self.parent().worker.command("scan_fill", self.session)
+
+    def _rescan(self, bounds):
+        if self.preview is not None and self.parent().worker is not None:
+            self.view.set_editable(False)
+            self.apply_button.setEnabled(False)
+            self.parent().worker.command("scan_region", (self.preview, bounds))
+
+    def _apply(self):
+        if self.preview is not None and self.preview.ready and self.parent().worker is not None:
+            self.parent().worker.command("scan_use", self.preview)
+            self.apply_button.setEnabled(False)
+
+    def complete(self, session, message):
+        if session is self.session:
+            self.session = None
+            self.close()
+            self.parent().status.setText(message)
+
+    def _discard(self):
+        if self.session is not None and self.parent().worker is not None:
+            self.parent().worker.command("scan_cancel", self.session)
+        self.session = self.preview = None
+        self.view.clear()
+
+
 class MainWindow(QMainWindow):
     audio_error = Signal(str)
 
@@ -177,6 +339,7 @@ class MainWindow(QMainWindow):
         self.sound = SoundPlayer(on_error=self.audio_error.emit)
         self.audio_error.connect(self._error)
         self.output_window = OutputWindow(self)
+        self.scan_window = ScanDialog(self)
         self.saved_background = None
         self._pending_background = None
         self._background_input_ready = False
@@ -385,6 +548,10 @@ class MainWindow(QMainWindow):
         cl.addWidget(self.mirror)
         cl.addSpacing(6)
         cl.addWidget(label("Nền trống", "section"))
+        self.scan_button = button("Quét nền tại chỗ…", self._open_scan)
+        self.scan_button.setToolTip("Nghiêng sang hai bên để ghép nền khi vẫn ngồi trước webcam.")
+        self.scan_button.setEnabled(False)
+        cl.addWidget(self.scan_button)
         self.capture_button = button("Chụp nền trống", lambda: self._command("capture"))
         cl.addWidget(self.capture_button)
         self.auto_background = QCheckBox("Tự chụp khi không có người")
@@ -630,6 +797,8 @@ class MainWindow(QMainWindow):
     def _stop_camera(self, *, restart_on_request=False):
         self._retry_on_release = restart_on_request
         if self.worker is not None:
+            self.scan_window.close()
+            self.scan_button.setEnabled(False)
             self._background_input_ready = False
             if self.background_window.isVisible():
                 self._refresh_background_preview()
@@ -802,6 +971,14 @@ class MainWindow(QMainWindow):
             if conflict:
                 self.status.setText(message)
         self.hotkey_status.setText(message)
+
+    def _open_scan(self):
+        if self.scan_window.isVisible():
+            self.scan_window.raise_()
+            self.scan_window.activateWindow()
+        elif self._background_input_ready:
+            self.background_window.close()
+            self.scan_window.begin()
 
     def _show_background(self):
         self._pending_background = None
@@ -982,6 +1159,7 @@ class MainWindow(QMainWindow):
         self.worker.error.connect(self._error)
         self.worker.notice.connect(self.status.setText)
         self.worker.background_file_status.connect(self.background_feedback.setText)
+        self.worker.scan_finished.connect(self.scan_window.complete)
         self.worker.virtual_status.connect(self._virtual_status)
         self.worker.return_sound.connect(self._play_sound)
         self.worker.finished.connect(self._finished)
@@ -1098,6 +1276,8 @@ class MainWindow(QMainWindow):
             return
         self.worker.deleteLater()
         self.worker = None
+        self.scan_window.close()
+        self.scan_button.setEnabled(False)
         self._auto_camera = False
         self.windows_output.set_forwarding(False)
         self._virtual_requested = False
@@ -1151,10 +1331,21 @@ class MainWindow(QMainWindow):
         self.progress.setValue(0 if locked else round(packet.progress * 100))
         self.background_label.setText(packet.background)
         ready = not packet.reconnecting and self.camera_button.isEnabled()
+        scanning = self.scan_window.session is not None
+        self.scan_button.setEnabled(ready)
+        self.capture_button.setEnabled(ready and not scanning)
+        self.auto_capture_button.setEnabled(ready and not scanning and self.settings.auto_background)
+        self.view_background_button.setEnabled(not scanning and (ready or packet.saved_background is not None))
+        if scanning:
+            self.scan_window.display(packet)
+            self.background_label.setText("Đang quét nền…")
+            self.teleport_button.setEnabled(False)
+            self.gesture_label.setText("Cử chỉ tạm dừng khi quét nền.")
+            self.progress.setValue(0)
+            self.gesture_hint.hide()
         if self.saved_background is not packet.saved_background or self._background_input_ready != ready:
             self.saved_background = packet.saved_background
             self._background_input_ready = ready
-            self.view_background_button.setEnabled(ready or self.saved_background is not None)
             if self.background_window.isVisible():
                 self._refresh_background_preview()
         self.capture_button.setText("Chụp lại nền trống" if packet.background_ready else "Chụp nền trống")
@@ -1179,6 +1370,7 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def closeEvent(self, event):
+        self.scan_window.close()
         if self.has_tray and self.settings.close_to_tray and not self._quitting:
             self.hide()
             self.output_window.hide()
