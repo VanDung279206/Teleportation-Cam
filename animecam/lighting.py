@@ -58,6 +58,12 @@ class BackgroundLighting:
     def image(self, saved):
         return self._rendered if saved is self._saved else saved
 
+    def adjust_motion(self, image):
+        offset = round(self._offset)
+        if not offset:
+            return image
+        return cv2.add(image, (offset, offset, offset, 0))
+
     def update(self, saved, frame, mask, now):
         if saved is None:
             self.reset()
