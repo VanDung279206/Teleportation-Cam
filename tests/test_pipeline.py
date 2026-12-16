@@ -535,3 +535,79 @@ def test_stored_background_does_not_force_hiding_or_override_manual_choice(monke
     np.testing.assert_array_equal(delivered[0][0, 0], [10, 30, 60])
     np.testing.assert_array_equal(delivered[1], other)
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("approve", [True, False])
+def test_scan_is_private_until_reviewed_and_keeps_lock_on_both_outputs(monkeypatch, approve):
+    from types import SimpleNamespace
+
+    _, delivered, holder = install_resources(monkeypatch, stop_after=14)
+    native, events = [], []
+    room = np.full((120, 160, 3), 122, np.uint8)
+    session = object()
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: len(delivered) / 10))
+
+    def current_mask(*args):
+        mask = np.zeros(room.shape[:2], np.float32)
+        x = 10 if len(delivered) < 5 else 100
+        mask[:, x:x+50] = 1
+        return mask
+
+    def next_frame(camera, after):
+        if after == 10:
+            packet = worker.take_packet()
+            assert packet.scan_preview.ready and packet.scan_preview.session is session
+            assert not packet.background_ready and packet.privacy_locked
+            if approve:
+                worker.command("scan_use", packet.scan_preview)
+            else:
+                worker.command("scan_cancel", session)
+        frame = room.copy()
+        frame[current_mask() > 0] = 230
+        return after + 1, time.monotonic(), frame
+
+    monkeypatch.setattr(module.Segmenter, "process", current_mask)
+    monkeypatch.setattr(module.Camera, "next_frame", next_frame)
+    worker = module.Pipeline(Settings(fps=60, start_hidden=True, debug=True, mirror=False,
+                                      segmentation_every=3, auto_background=False), frame_sink=native.append)
+    holder["worker"] = worker
+    worker.scan_finished.connect(lambda *args: events.append(args))
+    worker.command("virtual_start")
+    worker.command("scan_start", session)
+    worker.run()
+    assert len(delivered) == len(native) == 14
+    placeholder = module._privacy_frame(160, 120)
+    for stream in (delivered, native):
+        for i, output in enumerate(stream):
+            np.testing.assert_array_equal(output, room if i >= 10 and approve else placeholder)
+    packet = worker.take_packet()
+    assert packet.privacy_locked and packet.background_ready == approve and packet.scan_preview is None
+    assert len(events) == int(approve)
+
+
+def test_disconnect_discards_unapproved_scan_and_keeps_previous_background(monkeypatch):
+    _, delivered, holder = install_resources(monkeypatch, stop_after=5)
+    saved = np.full((120, 160, 3), 130, np.uint8)
+    session = object()
+    events = []
+
+    def next_frame(camera, after):
+        if after == 1:
+            worker.command("scan_start", session)
+        if len(delivered) == 2:
+            camera.connection = (True, 1)
+            return None
+        camera.connection = (False, int(after > 1))
+        return after + 1, time.monotonic(), np.full_like(saved, 185)
+
+    monkeypatch.setattr(module.Camera, "next_frame", next_frame)
+    worker = module.Pipeline(Settings(start_hidden=True))
+    worker.scan_finished.connect(lambda *args: events.append(args))
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    worker.command("use_background", saved)
+    worker.run()
+    assert len(delivered) == 5 and len(events) == 1 and events[0][0] is session
+    for frame in delivered:
+        np.testing.assert_array_equal(frame, saved)
+    assert worker.take_packet().scan_preview is None

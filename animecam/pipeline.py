@@ -17,6 +17,7 @@ from animecam.effects import InstantTransmission
 from animecam.effects.base import Effect
 from animecam.lighting import BackgroundLighting
 from animecam.models import model_paths
+from animecam.room_scan import RoomScan, ScanPreview
 from animecam.segmentation import Segmenter
 from animecam.tracking import GestureGate, Tracker, draw_debug
 from animecam.virtual_camera import VirtualCamera
@@ -43,6 +44,7 @@ class Packet:
     saved_background: np.ndarray | None = None
     reconnecting: bool = False
     privacy_locked: bool = False
+    scan_preview: ScanPreview | None = None
 
 
 def _privacy_frame(width, height):
@@ -63,6 +65,7 @@ class Pipeline(QThread):
     virtual_status = Signal(bool, str)
     return_sound = Signal()
     background_file_status = Signal(str)
+    scan_finished = Signal(object, str)
 
     def __init__(self, settings: Settings, parent=None, effect_factory: Callable[[], Effect] = InstantTransmission,
                  *, frame_sink=None, background_dir=None):
@@ -77,6 +80,8 @@ class Pipeline(QThread):
         self._frame_sink = frame_sink
         self._background_path = camera_background_path(background_dir, settings)
         self._virtual_command = None
+        self._scan_request = None
+        self._scan = None
 
     def configure(self, **changes):
         with self._lock:
@@ -88,6 +93,9 @@ class Pipeline(QThread):
                 self._virtual_command = name
             return
         with self._lock:
+            if name in ("scan_start", "scan_cancel", "scan_fill", "scan_use", "scan_region"):
+                self._scan_request = (name, image)
+                return True
             # F10 must still work if ordinary commands have filled the queue.
             if name == "hide":
                 self._hide_requested = True
@@ -111,6 +119,40 @@ class Pipeline(QThread):
         with self._lock:
             packet, self._packet = self._packet, None
         return packet
+
+    def _take_scan_request(self):
+        with self._lock:
+            request, self._scan_request = self._scan_request, None
+        return request
+
+    def _interrupt_scan(self):
+        request = self._take_scan_request()
+        message = "Webcam đã thay đổi. Hãy quét lại nền."
+        if self._scan is not None:
+            self.scan_finished.emit(self._scan.session, message)
+            self._scan = None
+        if request and request[0] == "scan_start":
+            self.scan_finished.emit(request[1], message)
+
+    def _handle_scan_request(self, request, background, size, available):
+        command, value = request
+        if command == "scan_cancel":
+            self._scan = None
+        elif command == "scan_start":
+            self._scan = None
+            if not available:
+                self.scan_finished.emit(value, "Hãy bật lại webcam trước khi quét.")
+                return
+            background.pause_capture()
+            self._scan = RoomScan(value, size)
+        elif self._scan is not None and command == "scan_fill" and self._scan.session is value:
+            self._scan.fill()
+        elif self._scan is not None and command == "scan_region" and self._scan.preview is value[0]:
+            self._scan.rescan(value[1])
+        elif self._scan is not None and command == "scan_use" and self._scan.preview is value and value.ready:
+            background.use_image(self._scan.result(value), "Đang dùng nền vừa quét")
+            self._scan = None
+            self.scan_finished.emit(value.session, "Đã dùng nền vừa quét.")
 
     def _prepare_background(self, background, size, auto):
         # Only the initial frame of a new camera session can load a stored image.
@@ -204,6 +246,7 @@ class Pipeline(QThread):
                 if self._stop.is_set():
                     break
                 if reconnecting:
+                    self._interrupt_scan()
                     self._sync_virtual(virtual, output_size, settings.fps)
                     if not waiting:
                         waiting = True
@@ -245,6 +288,7 @@ class Pipeline(QThread):
                     source_size = (w, h)
                     self._prepare_background(background, source_size, settings.auto_background)
                 elif current_generation != generation or source_size != (w, h):
+                    self._interrupt_scan()
                     if settings.camera_mode != "shared":
                         raise RuntimeError("Webcam đã đổi độ phân giải. Hãy bật lại camera và chụp lại nền.")
                     # A controlling app may change the physical camera format.
@@ -275,6 +319,11 @@ class Pipeline(QThread):
                     background.warning = "Camera đổi định dạng hoặc kết nối lại. Chụp lại nền sau khi hiện lại."
                 now = time.monotonic()
                 processing_started = now
+                scan_request = self._take_scan_request()
+                if scan_request:
+                    self._handle_scan_request(scan_request, background, output_size,
+                                              not background_reset_pending and source_size == output_size)
+                    gate.require_release()
                 timestamp = max(timestamp + 1, int((now - start) * 1000))
                 small_w = min(w, settings.inference_width)
                 small_h = max(1, round(h * small_w / w))
@@ -288,6 +337,7 @@ class Pipeline(QThread):
                     observation = tracker.process(rgb, timestamp, settings.sensitivity)
                 # New masks every frame by default. Economy mode is explicit.
                 mask_fresh = (mask is None or index % settings.segmentation_every == 0 or background.pending
+                              or self._scan is not None
                               or (settings.auto_background and background.auto_armed))
                 if mask_fresh:
                     seg_rgb = cv2.resize(rgb, (256, 144))
@@ -301,7 +351,10 @@ class Pipeline(QThread):
                     previous_enabled = settings.enabled
                 status = gate.update(observation.score, now)
                 captured_background = False
-                if not background_reset_pending:
+                if self._scan is not None:
+                    if effect.state.value in ("VISIBLE", "HIDDEN"):
+                        self._scan.update(frame, mask, observation, now)
+                elif not background_reset_pending:
                     person_detected = bool(observation.hands) or observation.face is not None
                     background.update_auto(
                         frame, mask, now, person_detected,
@@ -313,12 +366,15 @@ class Pipeline(QThread):
                     gate.reset()
                     self.notice.emit("Đã chụp nền trống")
                 hide, commands = self._take_commands()
-                suppress_gesture = captured_background or hide
+                suppress_gesture = captured_background or hide or self._scan is not None or scan_request is not None
                 if hide:
                     privacy_locked = True
                     effect.hide(True)
                     gate.require_release()
                 for command, image in commands:
+                    if self._scan is not None and command not in ("hide", "restore"):
+                        self.notice.emit("Hoàn tất hoặc hủy quét nền trước.")
+                        continue
                     if hide and command in ("restore", "trigger"):
                         continue  # F10 wins over conflicting commands for the same frame.
                     if command == "capture":
@@ -405,6 +461,7 @@ class Pipeline(QThread):
                     # Background replaces the array on capture and never edits it in place.
                     saved_background=background.image,
                     privacy_locked=privacy_locked,
+                    scan_preview=self._scan.preview if self._scan is not None else None,
                 )
                 with self._lock:
                     self._packet = packet
@@ -414,6 +471,7 @@ class Pipeline(QThread):
             log.exception("Pipeline stopped")
             self.error.emit(str(exc))
         finally:
+            self._scan = None
             for resource in (virtual, camera, tracker, segmenter):
                 if resource is not None:
                     try:

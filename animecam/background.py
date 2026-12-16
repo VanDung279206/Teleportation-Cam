@@ -40,6 +40,11 @@ class Background:
         self._reset_empty()
         self.status = "Rời khung hình, giữ camera cố định."
 
+    def pause_capture(self):
+        self._due, self._sum, self._count, self._capture_kind = None, None, 0, None
+        self._reset_empty()
+        self.status = "Đã có ảnh nền" if self.image is not None else "Chưa có ảnh nền"
+
     def request(self, now, delay=3.0):
         self._due = now + delay
         self._sum, self._count = None, 0
