@@ -611,3 +611,89 @@ def test_disconnect_discards_unapproved_scan_and_keeps_previous_background(monke
     for frame in delivered:
         np.testing.assert_array_equal(frame, saved)
     assert worker.take_packet().scan_preview is None
+
+
+@pytest.mark.parametrize("action", ["use", "cancel", "disconnect", "restore"])
+def test_motion_recording_locks_and_shares_only_reviewed_frames(monkeypatch, action):
+    from types import SimpleNamespace
+
+    _, delivered, holder = install_resources(monkeypatch, stop_after=83)
+    native, events = [], []
+    session = object()
+    old = np.full((120, 160, 3), 85, np.uint8)
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: len(delivered) / 10))
+
+    def next_frame(camera, after):
+        n = len(delivered)
+        if n == 1:
+            worker.command("motion_start", session)
+            worker.command("restore")  # lock wins in the same frame
+        if n == 15:
+            worker.command("trigger")
+        if n == 62:
+            draft = worker.take_packet().motion_progress
+            assert draft.clip is not None and draft.session is session
+            if action == "use":
+                worker.command("motion_use", draft)
+            elif action == "disconnect":
+                camera.connection = (True, 1)
+                return None
+            elif action == "cancel":
+                worker.command("motion_cancel", session)
+            else:
+                worker.command("restore")
+        if n == 78 and action == "use":
+            packet = worker.take_packet()
+            assert packet.motion_active and packet.privacy_locked
+            worker.command("motion_stop")
+        camera.connection = (False, int(action == "disconnect" and n > 62))
+        frame = np.full_like(old, 116)
+        frame[40:70, 30:60] = 20 + n * 2
+        if n >= 61:
+            frame[:] = (24, 219, 201)
+        return n + 1, n / 10, frame
+
+    monkeypatch.setattr(module.Camera, "next_frame", next_frame)
+    worker = module.Pipeline(Settings(fps=60, mirror=False, debug=True, auto_background=False,
+                                      segmentation_every=3, complete_hide=False, adapt_background_light=False),
+                             frame_sink=native.append)
+    worker._stop.wait = lambda *args: None
+    worker.motion_finished.connect(lambda *args: events.append(args))
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    worker.command("use_background", old)
+    worker.run()
+    assert len(native) == len(delivered) == 83
+    assert holder["segmentation_calls"] >= 59
+    packet = worker.take_packet()
+    assert packet.motion_progress is None and not packet.motion_active
+    assert packet.privacy_locked == (action != "restore")
+    for stream in (native, delivered):
+        for output in stream[1:62]:
+            np.testing.assert_array_equal(output, old)
+        if action == "use":
+            assert len({int(frame[55, 45, 0]) for frame in stream[62:78]}) >= 10
+            for frame in stream[62:]:
+                np.testing.assert_allclose(frame[0, 0], [116, 116, 116], atol=2)
+            for frame in stream[78:]:
+                np.testing.assert_array_equal(frame, packet.saved_background)
+        elif action == "restore":
+            np.testing.assert_array_equal(stream[-1][0, 0], [24, 219, 201])
+        else:
+            for frame in stream[62:]:
+                np.testing.assert_array_equal(frame, old)
+    if action != "cancel":
+        assert events and events[0][0] is session
+
+
+def test_stale_motion_preview_cannot_replace_new_recording():
+    from animecam.motion import MotionProgress
+
+    background = module.Background()
+    worker = module.Pipeline(Settings())
+    current = object()
+    stale = MotionProgress(object(), "old", 100, object())
+    worker._handle_motion(("motion_start", current), background, (160, 120), True, 0)
+    worker._handle_motion(("motion_use", stale), background, (160, 120), True, 1)
+    assert worker._recorder.session is current
+    assert background.image is None and background.motion is None

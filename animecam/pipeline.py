@@ -17,6 +17,7 @@ from animecam.effects import InstantTransmission
 from animecam.effects.base import Effect
 from animecam.lighting import BackgroundLighting
 from animecam.models import model_paths
+from animecam.motion import LoopPlayer, MotionProgress, RoomRecorder
 from animecam.room_scan import RoomScan, ScanPreview
 from animecam.segmentation import Segmenter
 from animecam.tracking import GestureGate, Tracker, draw_debug
@@ -45,6 +46,8 @@ class Packet:
     reconnecting: bool = False
     privacy_locked: bool = False
     scan_preview: ScanPreview | None = None
+    motion_progress: MotionProgress | None = None
+    motion_active: bool = False
 
 
 def _privacy_frame(width, height):
@@ -66,6 +69,7 @@ class Pipeline(QThread):
     return_sound = Signal()
     background_file_status = Signal(str)
     scan_finished = Signal(object, str)
+    motion_finished = Signal(object, str)
 
     def __init__(self, settings: Settings, parent=None, effect_factory: Callable[[], Effect] = InstantTransmission,
                  *, frame_sink=None, background_dir=None):
@@ -82,6 +86,9 @@ class Pipeline(QThread):
         self._virtual_command = None
         self._scan_request = None
         self._scan = None
+        self._motion_request = None
+        self._recorder = None
+        self._motion_started = 0.0
 
     def configure(self, **changes):
         with self._lock:
@@ -93,6 +100,9 @@ class Pipeline(QThread):
                 self._virtual_command = name
             return
         with self._lock:
+            if name in ("motion_start", "motion_cancel", "motion_use", "motion_stop"):
+                self._motion_request = (name, image)
+                return True
             if name in ("scan_start", "scan_cancel", "scan_fill", "scan_use", "scan_region"):
                 self._scan_request = (name, image)
                 return True
@@ -125,7 +135,46 @@ class Pipeline(QThread):
             request, self._scan_request = self._scan_request, None
         return request
 
-    def _interrupt_scan(self):
+    def _take_motion_request(self):
+        with self._lock:
+            request, self._motion_request = self._motion_request, None
+        return request
+
+    def _finish_motion(self, message):
+        if self._recorder is not None:
+            session, self._recorder = self._recorder.session, None
+            self.motion_finished.emit(session, message)
+
+    def _handle_motion(self, request, background, size, available, now):
+        command, value = request
+        if command == "motion_start":
+            if self._scan is not None or not available:
+                self.motion_finished.emit(value, "Hoàn tất quét nền hoặc bật lại webcam trước khi ghi.")
+                return False
+            background.pause_capture()
+            self._recorder = RoomRecorder(value, size)
+            return True
+        if command == "motion_stop" and background.motion is not None:
+            background.use_image(background.image, "Đang dùng nền tĩnh")
+            self.notice.emit("Đã chuyển sang nền tĩnh.")
+        if self._recorder is None:
+            return False
+        if command == "motion_cancel":
+            self._recorder = None
+        elif command == "motion_use" and self._recorder.progress is value and value.clip is not None:
+            player = LoopPlayer(value.clip)
+            poster = player.render(0).copy()
+            poster.flags.writeable = False
+            background.use_image(poster, "Đang dùng nền động", motion=player)
+            self._motion_started = now
+            self._finish_motion("Đã dùng nền động. Camera vẫn đang khóa ẩn.")
+        return False
+
+    def _interrupt_acquisition(self):
+        motion = self._take_motion_request()
+        self._finish_motion("Webcam đã thay đổi. Hãy ghi lại nền động.")
+        if motion and motion[0] == "motion_start":
+            self.motion_finished.emit(motion[1], "Webcam đã thay đổi. Hãy ghi lại nền động.")
         request = self._take_scan_request()
         message = "Webcam đã thay đổi. Hãy quét lại nền."
         if self._scan is not None:
@@ -140,7 +189,7 @@ class Pipeline(QThread):
             self._scan = None
         elif command == "scan_start":
             self._scan = None
-            if not available:
+            if not available or self._recorder is not None:
                 self.scan_finished.emit(value, "Hãy bật lại webcam trước khi quét.")
                 return
             background.pause_capture()
@@ -246,7 +295,7 @@ class Pipeline(QThread):
                 if self._stop.is_set():
                     break
                 if reconnecting:
-                    self._interrupt_scan()
+                    self._interrupt_acquisition()
                     self._sync_virtual(virtual, output_size, settings.fps)
                     if not waiting:
                         waiting = True
@@ -288,13 +337,14 @@ class Pipeline(QThread):
                     source_size = (w, h)
                     self._prepare_background(background, source_size, settings.auto_background)
                 elif current_generation != generation or source_size != (w, h):
-                    self._interrupt_scan()
+                    self._interrupt_acquisition()
                     if settings.camera_mode != "shared":
                         raise RuntimeError("Webcam đã đổi độ phân giải. Hãy bật lại camera và chụp lại nền.")
                     # A controlling app may change the physical camera format.
                     # Keep the virtual stream dimensions stable and invalidate
                     # acquisition geometry. Never reveal the live feed if hidden.
                     source_size = (w, h)
+                    background.motion = None
                     background_reset_pending = True
                     mask, observation = None, None
                     gate.require_release()
@@ -319,6 +369,15 @@ class Pipeline(QThread):
                     background.warning = "Camera đổi định dạng hoặc kết nối lại. Chụp lại nền sau khi hiện lại."
                 now = time.monotonic()
                 processing_started = now
+                motion_request = self._take_motion_request()
+                recording_started = False
+                if motion_request:
+                    recording_started = self._handle_motion(motion_request, background, output_size,
+                                                            not background_reset_pending and source_size == output_size, now)
+                    gate.require_release()
+                    if recording_started:
+                        privacy_locked = True
+                        effect.hide(True)
                 scan_request = self._take_scan_request()
                 if scan_request:
                     self._handle_scan_request(scan_request, background, output_size,
@@ -338,6 +397,7 @@ class Pipeline(QThread):
                 # New masks every frame by default. Economy mode is explicit.
                 mask_fresh = (mask is None or index % settings.segmentation_every == 0 or background.pending
                               or self._scan is not None
+                              or (self._recorder is not None and self._recorder.recording)
                               or (settings.auto_background and background.auto_armed))
                 if mask_fresh:
                     seg_rgb = cv2.resize(rgb, (256, 144))
@@ -351,7 +411,9 @@ class Pipeline(QThread):
                     previous_enabled = settings.enabled
                 status = gate.update(observation.score, now)
                 captured_background = False
-                if self._scan is not None:
+                if self._recorder is not None:
+                    self._recorder.update(frame, mask, observation, captured)
+                elif self._scan is not None:
                     if effect.state.value in ("VISIBLE", "HIDDEN"):
                         self._scan.update(frame, mask, observation, now)
                 elif not background_reset_pending:
@@ -366,12 +428,19 @@ class Pipeline(QThread):
                     gate.reset()
                     self.notice.emit("Đã chụp nền trống")
                 hide, commands = self._take_commands()
-                suppress_gesture = captured_background or hide or self._scan is not None or scan_request is not None
+                suppress_gesture = (captured_background or hide or self._scan is not None or scan_request is not None
+                                    or self._recorder is not None or motion_request is not None)
                 if hide:
                     privacy_locked = True
                     effect.hide(True)
                     gate.require_release()
                 for command, image in commands:
+                    if motion_request and command == "trigger":
+                        continue
+                    if self._recorder is not None:
+                        if command != "restore" or recording_started or hide:
+                            continue
+                        self._finish_motion("Đã hủy ghi nền động.")
                     if self._scan is not None and command not in ("hide", "restore"):
                         self.notice.emit("Hoàn tất hoặc hủy quét nền trước.")
                         continue
@@ -427,13 +496,16 @@ class Pipeline(QThread):
                 elif effect.state.value == "HIDDEN" and mask_fresh and not background_reset_pending and not background.pending:
                     lighting.update(background.image, frame, mask, now)
                 saved = lighting.image(background.image)
+                if background.motion is not None and effect.state.value != "VISIBLE":
+                    saved = lighting.adjust_motion(background.motion.render(now - self._motion_started))
                 if privacy_locked:
                     # Keep the raw frame out of the renderer, even with effects disabled.
                     if saved is None and placeholder is None:
                         placeholder = _privacy_frame(w, h)
                     output = saved.copy() if saved is not None else placeholder.copy()
                 else:
-                    output = effect.render(frame, mask, saved, now, settings)
+                    render_settings = replace(settings, complete_hide=True) if background.motion is not None else settings
+                    output = effect.render(frame, mask, saved, now, render_settings)
                 if settings.mirror:
                     output = cv2.flip(output, 1)
                 self._send_output(output, virtual)
@@ -462,6 +534,8 @@ class Pipeline(QThread):
                     saved_background=background.image,
                     privacy_locked=privacy_locked,
                     scan_preview=self._scan.preview if self._scan is not None else None,
+                    motion_progress=self._recorder.progress if self._recorder is not None else None,
+                    motion_active=background.motion is not None,
                 )
                 with self._lock:
                     self._packet = packet
@@ -472,6 +546,7 @@ class Pipeline(QThread):
             self.error.emit(str(exc))
         finally:
             self._scan = None
+            self._recorder = None
             for resource in (virtual, camera, tracker, segmenter):
                 if resource is not None:
                     try:

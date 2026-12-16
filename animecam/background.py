@@ -6,6 +6,7 @@ import numpy as np
 class Background:
     def __init__(self):
         self.image = None
+        self.motion = None
         self._due = None
         self._sum = None
         self._count = 0
@@ -43,7 +44,10 @@ class Background:
     def pause_capture(self):
         self._due, self._sum, self._count, self._capture_kind = None, None, 0, None
         self._reset_empty()
-        self.status = "Đã có ảnh nền" if self.image is not None else "Chưa có ảnh nền"
+        if self.motion is not None:
+            self.status = "Đang dùng nền động"
+        else:
+            self.status = "Đã có ảnh nền" if self.image is not None else "Chưa có ảnh nền"
 
     def request(self, now, delay=3.0):
         self._due = now + delay
@@ -149,8 +153,9 @@ class Background:
         self.use_image(np.clip(self._sum / self._count, 0, 255).astype(np.uint8), "Đã chụp nền trống")
         return True
 
-    def use_image(self, image, status):
+    def use_image(self, image, status, *, motion=None):
         self.image = image
+        self.motion = motion
         self._due, self._sum, self._count = None, None, 0
         self._capture_kind = None
         self._auto_armed = False
