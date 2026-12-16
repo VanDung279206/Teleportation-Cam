@@ -104,7 +104,7 @@ def test_output_starts_once_and_receives_processed_frames():
     packet = SimpleNamespace(frame=frame, output=frame, fps=30, inference_ms=1, latency_ms=2,
                              state="VISIBLE", gesture="Test", score=0, progress=0, background="Test",
                              background_ready=False, warning="", virtual=True, frames_sent=1, saved_background=None,
-                             reconnecting=False, privacy_locked=False)
+                             reconnecting=False, privacy_locked=False, motion_active=False)
     window.worker = SimpleNamespace(command=commands.append, take_packet=lambda: packet)
     window.start_output()
     window.start_output()
@@ -473,3 +473,61 @@ def test_scan_selection_respects_mirroring_and_black_bars():
     assert len(bounds) == 1
     np.testing.assert_allclose(bounds[0], (0.7, 0, 0.9, 0.5))
     view.close()
+
+
+def test_motion_dialog_starts_only_on_click_and_reviews_before_apply():
+    from types import SimpleNamespace
+
+    import cv2
+    import numpy as np
+
+    from animecam.motion import MotionProgress, RoomLoop
+    from animecam.pipeline import Packet
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(persist=False)
+    calls = []
+    frame = np.full((120, 160, 3), 100, np.uint8)
+    packet = Packet(frame, frame, 30, 1, 2, "VISIBLE", "", 0, 0, "", False, "", False, 0)
+    window.worker = SimpleNamespace(take_packet=lambda: packet, command=lambda *args: calls.append(args))
+    dialog = window.motion_window
+    try:
+        window._poll()
+        window.motion_button.click()
+        assert dialog.isVisible() and not calls and not dialog.view.isVisible()
+        dialog.record.click()
+        session = dialog.session
+        assert calls == [("motion_start", session)]
+        packet.motion_progress = MotionProgress(session, "Đang ghi", 52)
+        window._poll()
+        assert dialog.progress.value() == 52
+        assert not window.scan_button.isEnabled() and not dialog.apply_button.isVisible()
+        clip = RoomLoop((160, 120), [(i / 10, cv2.imencode(".jpg", frame + i)[1]) for i in range(50)])
+        packet.motion_progress = MotionProgress(session, "Xem lại", 100, clip)
+        window._poll()
+        assert dialog.timer.isActive() and len(calls) == 1
+        dialog.timeline.setValue(35)
+        assert not dialog.timer.isActive() and dialog.view.image.pixelColor(0, 0).red() == 135
+        dialog.play.click()
+        assert dialog.timer.isActive()
+        dialog.apply_button.click()
+        assert calls[-1] == ("motion_use", packet.motion_progress)
+        dialog.complete(session, "Đã dùng nền động.")
+        assert not dialog.isVisible() and not dialog.timer.isActive()
+        assert dialog.player is None and dialog.preview is None and dialog.view.image.isNull()
+        packet.motion_active = True
+        packet.motion_progress = None
+        window._poll()
+        window.motion_button.click()
+        assert dialog.still.isVisible()
+        dialog.still.click()
+        assert calls[-1] == ("motion_stop",)
+        window.motion_button.click()
+        dialog.record.click()
+        session = dialog.session
+        dialog.reject()
+        assert calls[-1] == ("motion_cancel", session)
+    finally:
+        window.worker = None
+        window.close()
+        app.processEvents()

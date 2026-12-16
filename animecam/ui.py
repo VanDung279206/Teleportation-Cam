@@ -16,6 +16,7 @@ from animecam.config import Settings, resource_root
 from animecam import __version__
 from animecam.background_file import camera_background_path, read_background, write_background
 from animecam.pipeline import Pipeline
+from animecam.motion_ui import MotionDialog
 from animecam.sound import SoundPlayer
 from animecam.desktop import startup_enabled, set_startup, validated_request
 from animecam.hotkeys import EFFECT_KEYS, PRESETS, EffectHotkeys
@@ -340,6 +341,8 @@ class MainWindow(QMainWindow):
         self.audio_error.connect(self._error)
         self.output_window = OutputWindow(self)
         self.scan_window = ScanDialog(self)
+        self.motion_window = MotionDialog(self, VideoView())
+        self.motion_active = False
         self.saved_background = None
         self._pending_background = None
         self._background_input_ready = False
@@ -551,7 +554,13 @@ class MainWindow(QMainWindow):
         self.scan_button = button("Quét nền tại chỗ…", self._open_scan)
         self.scan_button.setToolTip("Nghiêng sang hai bên để ghép nền khi vẫn ngồi trước webcam.")
         self.scan_button.setEnabled(False)
-        cl.addWidget(self.scan_button)
+        self.motion_button = button("Nền động…", self._open_motion)
+        self.motion_button.setEnabled(False)
+        self.motion_button.setToolTip("Ghi 5 giây phòng trống để phát lặp khi ẩn.")
+        modes = QHBoxLayout()
+        modes.addWidget(self.scan_button, 1)
+        modes.addWidget(self.motion_button, 1)
+        cl.addLayout(modes)
         self.capture_button = button("Chụp nền trống", lambda: self._command("capture"))
         cl.addWidget(self.capture_button)
         self.auto_background = QCheckBox("Tự chụp khi không có người")
@@ -587,7 +596,7 @@ class MainWindow(QMainWindow):
         self.complete_hide.setChecked(self.settings.complete_hide)
         self.complete_hide.toggled.connect(lambda v: self._change(complete_hide=v))
         el.addWidget(self.complete_hide)
-        el.addWidget(label("Khi ẩn hoàn toàn, cảnh phòng sẽ đứng yên.", "muted", True))
+        el.addWidget(label("Nền động luôn ẩn hoàn toàn.", "muted", True))
         ef = QFormLayout()
         self.glow_slider = QSlider(Qt.Orientation.Horizontal)
         self.glow_slider.setRange(0, 150)
@@ -797,6 +806,8 @@ class MainWindow(QMainWindow):
     def _stop_camera(self, *, restart_on_request=False):
         self._retry_on_release = restart_on_request
         if self.worker is not None:
+            self.motion_window.close()
+            self.motion_button.setEnabled(False)
             self.scan_window.close()
             self.scan_button.setEnabled(False)
             self._background_input_ready = False
@@ -973,6 +984,8 @@ class MainWindow(QMainWindow):
         self.hotkey_status.setText(message)
 
     def _open_scan(self):
+        if self.motion_window.isVisible():
+            return
         if self.scan_window.isVisible():
             self.scan_window.raise_()
             self.scan_window.activateWindow()
@@ -980,9 +993,17 @@ class MainWindow(QMainWindow):
             self.background_window.close()
             self.scan_window.begin()
 
+    def _open_motion(self):
+        if self.motion_window.isVisible():
+            self.motion_window.raise_()
+            self.motion_window.activateWindow()
+        elif self._background_input_ready and not self.scan_window.isVisible():
+            self.background_window.close()
+            self.motion_window.begin(self.motion_active)
+
     def _show_background(self):
         self._pending_background = None
-        self.background_feedback.clear()
+        self.background_feedback.setText("Lưu hoặc nhớ nền chỉ giữ một ảnh tĩnh." if self.motion_active else "")
         self._refresh_background_preview()
         self.background_window.show()
         self.background_window.raise_()
@@ -1160,6 +1181,7 @@ class MainWindow(QMainWindow):
         self.worker.notice.connect(self.status.setText)
         self.worker.background_file_status.connect(self.background_feedback.setText)
         self.worker.scan_finished.connect(self.scan_window.complete)
+        self.worker.motion_finished.connect(self.motion_window.complete)
         self.worker.virtual_status.connect(self._virtual_status)
         self.worker.return_sound.connect(self._play_sound)
         self.worker.finished.connect(self._finished)
@@ -1276,6 +1298,9 @@ class MainWindow(QMainWindow):
             return
         self.worker.deleteLater()
         self.worker = None
+        self.motion_window.close()
+        self.motion_button.setEnabled(False)
+        self.motion_active = False
         self.scan_window.close()
         self.scan_button.setEnabled(False)
         self._auto_camera = False
@@ -1332,15 +1357,23 @@ class MainWindow(QMainWindow):
         self.background_label.setText(packet.background)
         ready = not packet.reconnecting and self.camera_button.isEnabled()
         scanning = self.scan_window.session is not None
-        self.scan_button.setEnabled(ready)
-        self.capture_button.setEnabled(ready and not scanning)
-        self.auto_capture_button.setEnabled(ready and not scanning and self.settings.auto_background)
-        self.view_background_button.setEnabled(not scanning and (ready or packet.saved_background is not None))
-        if scanning:
-            self.scan_window.display(packet)
-            self.background_label.setText("Đang quét nền…")
+        recording = self.motion_window.session is not None
+        self.motion_active = packet.motion_active
+        self.motion_button.setEnabled(ready and not scanning)
+        busy = scanning or self.motion_window.isVisible()
+        self.scan_button.setEnabled(ready and not self.motion_window.isVisible())
+        self.capture_button.setEnabled(ready and not busy)
+        self.auto_capture_button.setEnabled(ready and not busy and self.settings.auto_background)
+        self.view_background_button.setEnabled(not busy and (ready or packet.saved_background is not None))
+        if scanning or recording:
+            if recording:
+                self.motion_window.display(packet.motion_progress)
+                self.background_label.setText("Đang tạo nền động…")
+            else:
+                self.scan_window.display(packet)
+                self.background_label.setText("Đang quét nền…")
             self.teleport_button.setEnabled(False)
-            self.gesture_label.setText("Cử chỉ tạm dừng khi quét nền.")
+            self.gesture_label.setText("Cử chỉ tạm dừng khi tạo nền.")
             self.progress.setValue(0)
             self.gesture_hint.hide()
         if self.saved_background is not packet.saved_background or self._background_input_ready != ready:
@@ -1370,6 +1403,7 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def closeEvent(self, event):
+        self.motion_window.close()
         self.scan_window.close()
         if self.has_tray and self.settings.close_to_tray and not self._quitting:
             self.hide()
