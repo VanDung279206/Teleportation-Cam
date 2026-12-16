@@ -1,5 +1,11 @@
 # Các phiên bản
 
+## 0.7.0
+
+- Thêm **Quét nền tại chỗ** để ghép những phần căn phòng lộ ra khi bạn nghiêng người sang hai bên.
+- Xem tiến độ, khoanh vùng cần quét lại hoặc vá phần còn thiếu khi đã quét ít nhất 94%.
+- Xác nhận trước khi thay nền. F10 vẫn giữ khóa ẩn trong và sau khi quét. Khi webcam mất kết nối hoặc đổi kích thước khung hình, ứng dụng hủy bản quét dở.
+
 ## 0.6.3
 
 - **Camera → Ảnh nền… → Nhớ nền này** lưu một ảnh riêng cho webcam đang dùng. Ảnh được nạp từ khung hình đầu tiên khi đúng thiết bị và kích thước.

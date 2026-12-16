@@ -1,3 +1,10 @@
+# Kiểm tra phiên bản 0.7.0
+
+- 114 kiểm thử đạt trên Windows. Phép thử 720p ghép hai loạt ảnh có vật che ở hai vị trí, với độ sáng thay đổi theo kênh màu. Ảnh ghép khớp từng điểm ảnh của nền mẫu.
+- Kiểm tra vùng chưa quan sát, giới hạn vá 6%, nhận diện tay và mặt, thay đổi cảnh, mất khung hình, vùng chọn lật gương và từ chối bản xem trước đã hết hiệu lực.
+- Hai đường xuất mô phỏng giữ hình khóa đến khi người dùng xác nhận. Hủy quét hoặc ngắt webcam không tự đưa bản quét vào cuộc gọi.
+- Dùng hình và mặt nạ tổng hợp. Chưa đo chất lượng nhận diện người hay độ chính xác của ảnh ghép trong cuộc gọi thực tế.
+
 # Kiểm tra phiên bản 0.6.3
 
 - 103 kiểm thử đạt trên Windows. Với chế độ ẩn khi bật camera, hai đầu ra mô phỏng nhận nền đã nhớ từ khung đầu tiên, kể cả khi bật lật gương và chế độ gỡ lỗi.

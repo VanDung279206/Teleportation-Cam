@@ -9,7 +9,7 @@
 Tải [bộ cài Windows x64](https://github.com/VanDung279206/Teleportation-Cam/releases/latest) hoặc [bản thử nghiệm cho Mac Apple Silicon](https://github.com/VanDung279206/Teleportation-Cam/releases/tag/v0.6.0-macos-preview). Không cần cài Python.
 
 1. Cài ứng dụng, mở icon **AnimeCam FX**.
-2. Bấm **Bật camera**, rời khung hình và giữ camera cố định để tự chụp nền.
+2. Bấm **Bật camera**. Để tự chụp nền, rời khung hình và giữ camera cố định. Nếu muốn ngồi tại chỗ, chọn **Camera → Quét nền tại chỗ…** trong bản 0.7.0.
 3. Quay lại, đưa hai ngón tay lên trán và giữ khoảng 0,5 giây. Hạ tay trước khi làm lại.
 
 ### macOS
@@ -38,6 +38,16 @@ Muốn vào cuộc gọi khi đang ẩn, bật **Cài đặt → Ẩn ngay khi b
 **F10** khóa ẩn cho phiên camera hiện tại và tạm dừng cử chỉ. Khi chưa có nền, màn hình hiện biểu tượng ổ khóa. Bạn có thể chụp nền hoặc mở PNG trong lúc ẩn. Kiểm tra ảnh nền trước khi dùng vì ảnh này sẽ được gửi vào cuộc gọi. Nhấn **F8** để hiện ngay hoặc **F9** để hiện kèm hiệu ứng khi đã có nền và bật dịch chuyển.
 
 Bật webcam rồi mở **Camera → Ảnh nền…** để xem ảnh nền gốc. Bấm **Lưu PNG…** để lưu ảnh nền đã chụp vào tệp bạn chọn. Lần sau, chọn **Mở PNG…**, xem trước và bấm **Dùng ảnh này**. Ảnh cần khớp kích thước khung hình. Dùng lại ảnh khi camera và góc đặt vẫn phù hợp.
+
+### Quét nền khi vẫn ngồi trước webcam
+
+1. Giữ webcam cố định. Nếu đang trong cuộc gọi và muốn ẩn trong lúc quét, bấm **F10**. Khi chưa có nền, camera ảo hiện hình ổ khóa. Nếu đang hiện hình, người trong cuộc gọi vẫn thấy bạn trong lúc quét.
+2. Mở **Camera → Quét nền tại chỗ…**. Nghiêng người sang một bên, giữ yên khoảng nửa giây rồi đổi bên. Vùng kẻ sọc là phần webcam chưa thấy đủ rõ. Di chuyển người để lộ vùng đó, kể cả phần dưới khung hình.
+3. Khi còn thiếu tối đa 6%, bạn có thể tiếp tục quét hoặc bấm **Vá vùng thiếu**. Ứng dụng ước lượng vùng này từ màu xung quanh. Đồ vật bị che có thể trông sai.
+4. Kiểm tra tóc, tay và các mép đồ vật trong bản xem trước. Kéo chuột khoanh chỗ cần quét lại sau khi ảnh đã đầy. Nếu webcam bị xê dịch, bấm **Quét lại**.
+5. Bấm **Dùng nền này** để áp dụng cho phiên hiện tại. **Hủy** giữ nền cũ. F10 vẫn giữ khóa sau khi quét. Nhấn **F9** để xuất hiện có hiệu ứng khi bật dịch chuyển hoặc **F8** để hiện ngay.
+
+Ứng dụng xử lý trên máy và chỉ hiển thị bản quét trong cửa sổ xem trước cho tới khi bạn xác nhận. Cử chỉ và tự chụp nền tạm dừng trong lúc quét. Nếu có vùng bị che quá lớn, hãy dịch ghế hoặc dùng cách chụp nền trống. Muốn dùng lại trong phiên sau, chọn **Ảnh nền… → Nhớ nền này**.
 
 ### Nhớ nền riêng cho từng webcam
 
