@@ -1,3 +1,10 @@
+# Kiểm tra phiên bản 0.8.0
+
+- 127 kiểm thử đạt trên Windows. Hai đường xuất mô phỏng giữ nền cũ trong lúc ghi và xem lại. Sau khi xác nhận, cả hai nhận cùng đoạn nền ngay cả khi hình webcam trực tiếp thay đổi.
+- Đã kiểm tra phát lặp theo thời gian, chuyển tiếp cuối đoạn, giới hạn bộ nhớ, gián đoạn webcam, hủy, đổi về nền tĩnh, xem lại từng khung và loại bản ghi khi nhận diện người giữa hai lần lưu khung.
+- Một đoạn mẫu 720p dài 5 giây gồm 60 khung JPEG chiếm 6.572.870 byte. Con số này chỉ tính dữ liệu nén của mẫu thử. Mức sử dụng thực tế phụ thuộc vào cảnh và bộ nhớ dành cho giải mã.
+- Chưa thử tính năng ghi nền với người thật trong cuộc gọi. Cần kiểm tra đoạn xem trước vì nhận diện người có thể bỏ sót.
+
 # Kiểm tra phiên bản 0.7.0
 
 - 114 kiểm thử đạt trên Windows. Phép thử 720p ghép hai loạt ảnh có vật che ở hai vị trí, với độ sáng thay đổi theo kênh màu. Ảnh ghép khớp từng điểm ảnh của nền mẫu.

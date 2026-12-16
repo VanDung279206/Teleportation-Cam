@@ -1,5 +1,11 @@
 # Các phiên bản
 
+## 0.8.0
+
+- **Nền động** ghi 5 giây phòng trống và phát lặp khi ẩn, với nửa giây chuyển mượt giữa cuối và đầu đoạn.
+- Giữ khóa ẩn trong lúc ghi và xem lại. Tự bỏ lượt ghi khi phát hiện người hoặc cảnh thay đổi nhiều.
+- Tạm dừng, kéo thanh thời gian để kiểm tra từng khung và xác nhận trước khi dùng. Đoạn nền không thu âm và chỉ nằm trong RAM của phiên webcam.
+
 ## 0.7.0
 
 - Thêm **Quét nền tại chỗ** để ghép những phần căn phòng lộ ra khi bạn nghiêng người sang hai bên.

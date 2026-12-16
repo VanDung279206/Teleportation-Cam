@@ -39,6 +39,19 @@ Muốn vào cuộc gọi khi đang ẩn, bật **Cài đặt → Ẩn ngay khi b
 
 Bật webcam rồi mở **Camera → Ảnh nền…** để xem ảnh nền gốc. Bấm **Lưu PNG…** để lưu ảnh nền đã chụp vào tệp bạn chọn. Lần sau, chọn **Mở PNG…**, xem trước và bấm **Dùng ảnh này**. Ảnh cần khớp kích thước khung hình. Dùng lại ảnh khi camera và góc đặt vẫn phù hợp.
 
+### Nền động
+
+Từ phiên bản 0.8.0, bạn có thể ghi 5 giây phòng trống để rèm cửa, cây hoặc ánh sáng vẫn chuyển động khi bạn biến mất. Camera ảo phát lặp đoạn đã ghi. Những thay đổi mới trong phòng sẽ không xuất hiện trong đoạn nền.
+
+1. Bật webcam, chọn **Camera → Nền động… → Khóa ẩn và ghi**. Chờ khóa ẩn rồi rời khung hình. Camera ảo giữ nền cũ hoặc hình ổ khóa trong lúc ghi và xem lại.
+2. Giữ webcam cố định. Nếu ứng dụng phát hiện người, hình bị gián đoạn hoặc cảnh thay đổi nhiều, ứng dụng bỏ lượt ghi đó và chờ để ghi lại.
+3. Xem lại đoạn nền. Bạn có thể bấm **Tạm dừng** và kéo thanh thời gian để kiểm tra từng khung. Nhận diện người có thể bỏ sót. Chọn **Ghi lại** nếu thấy người hay chi tiết riêng tư trong ảnh.
+4. Bấm **Dùng nền động** để áp dụng, hoặc **Hủy** để giữ nền cũ. Cả hai thao tác đều giữ khóa ẩn. Quay về cửa sổ chính và bấm **F9** để xuất hiện với hiệu ứng khi đã có nền và bật dịch chuyển, hoặc **F8** để hiện ngay.
+
+Để dừng phát lặp và giữ một khung ảnh, chọn **Camera → Nền động… → Dùng nền tĩnh**. Chụp, quét hoặc áp dụng ảnh PNG mới cũng thay thế đoạn nền. **Lưu PNG…** và **Nhớ nền này** chỉ lưu ảnh tĩnh.
+
+Ứng dụng không thu âm và chỉ giữ đoạn nền trong RAM cho phiên webcam hiện tại. Khung nền được ghi tối đa 1280 × 720, 12 hình/giây. Mỗi đoạn có giới hạn 32 MiB cho dữ liệu ảnh nén. Khi webcam kết nối lại hoặc đổi kích thước, hãy ghi lại nền.
+
 ### Quét nền khi vẫn ngồi trước webcam
 
 1. Giữ webcam cố định. Nếu đang trong cuộc gọi và muốn ẩn trong lúc quét, bấm **F10**. Khi chưa có nền, camera ảo hiện hình ổ khóa. Nếu đang hiện hình, người trong cuộc gọi vẫn thấy bạn trong lúc quét.
@@ -68,7 +81,7 @@ Tính năng nhớ nền cần webcam có định danh ổn định trên macOS h
 
 Các phím trên dùng khi cửa sổ AnimeCam đang được chọn. Để điều khiển khi đang ở ứng dụng khác, vào **Cài đặt → Phím tắt ngoài ứng dụng** và chọn một tổ hợp. Ví dụ, chọn **Ctrl+Shift** để dùng **Ctrl+Shift+F8/F9/F10** khi camera đang chạy. Nếu Windows báo một phím bị trùng, chọn tổ hợp khác.
 
-Khi ẩn hoàn toàn, camera ảo chỉ gửi hình tạo từ ảnh nền đã lưu. Âm thanh hiệu ứng phát trên máy. Muốn người trong cuộc gọi nghe tiếng hiệu ứng, cần chia sẻ âm thanh máy hoặc dùng thiết bị âm thanh ảo.
+Khi ẩn hoàn toàn, camera ảo chỉ gửi hình tạo từ ảnh nền hoặc đoạn nền đã duyệt. Âm thanh hiệu ứng phát trên máy. Muốn người trong cuộc gọi nghe tiếng hiệu ứng, cần chia sẻ âm thanh máy hoặc dùng thiết bị âm thanh ảo.
 
 ## Camera và tự chụp nền
 
