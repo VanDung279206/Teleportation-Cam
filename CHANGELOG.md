@@ -1,5 +1,11 @@
 # Các phiên bản
 
+## 0.8.1
+
+- Thống nhất tên Teleportation Cam trên Windows và macOS, từ giao diện đến bộ cài và biểu tượng khởi động.
+- Giữ tùy chọn và ảnh nền webcam đã lưu khi nâng cấp từ AnimeCam FX.
+- Bổ sung giấy phép MIT cho mã nguồn của dự án và kèm thông tin giấy phép trong bộ cài.
+
 ## 0.8.0
 
 - **Nền động** ghi 5 giây phòng trống và phát lặp khi ẩn, với nửa giây chuyển mượt giữa cuối và đầu đoạn.

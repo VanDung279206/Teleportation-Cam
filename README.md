@@ -2,34 +2,37 @@
 
 Ứng dụng webcam cho Windows và macOS: đưa hai ngón tay lên trán để biến mất, làm lại để xuất hiện cùng vệt sáng và âm thanh ngắn. Video được xử lý ngay trên máy bằng MediaPipe và OpenCV.
 
-Ứng dụng hiện hiển thị tên **AnimeCam FX** trong Windows. Repo và trang phát hành dùng tên **Teleportation Cam**.
-
 ## Tải và cài đặt
 
-Tải [bộ cài Windows x64](https://github.com/VanDung279206/Teleportation-Cam/releases/latest) hoặc [bản thử nghiệm cho Mac Apple Silicon](https://github.com/VanDung279206/Teleportation-Cam/releases/tag/v0.6.0-macos-preview). Không cần cài Python.
+Chọn bản phù hợp trên [trang phát hành mới nhất](https://github.com/VanDung279206/Teleportation-Cam/releases/latest). Không cần cài Python.
 
-1. Cài ứng dụng, mở icon **AnimeCam FX**.
-2. Bấm **Bật camera**. Để tự chụp nền, rời khung hình và giữ camera cố định. Nếu muốn ngồi tại chỗ, chọn **Camera → Quét nền tại chỗ…** trong bản 0.7.0.
+- **Windows x64** — tải [bộ cài EXE](https://github.com/VanDung279206/Teleportation-Cam/releases/download/v0.8.1/TeleportationCam-Setup-0.8.1.exe). Đối chiếu mã SHA-256 với `SHA256SUMS.txt` bằng lệnh PowerShell `Get-FileHash .\TeleportationCam-Setup-0.8.1.exe`.
+- **Mac Apple Silicon** — tải [bản thử nghiệm DMG](https://github.com/VanDung279206/Teleportation-Cam/releases/download/v0.8.1/TeleportationCam-0.8.1-macOS-arm64.dmg).
+
+Từ phiên bản 0.8.1, ứng dụng dùng tên **Teleportation Cam** trên cả Windows và macOS. Các bản phát hành cũ có tên **AnimeCam FX**.
+
+1. Cài ứng dụng, mở **Teleportation Cam**.
+2. Bấm **Bật camera**. Để tự chụp nền, rời khung hình và giữ camera cố định. Nếu muốn ngồi tại chỗ, chọn **Camera → Quét nền tại chỗ…**.
 3. Quay lại, đưa hai ngón tay lên trán và giữ khoảng 0,5 giây. Hạ tay trước khi làm lại.
 
 ### macOS
 
-Bản thử nghiệm chạy trên Mac Apple Silicon với macOS 14 trở lên. Mở tệp DMG, kéo **AnimeCam FX** vào **Applications**, sau đó mở ứng dụng và cấp quyền Camera khi được hỏi.
+Bản thử nghiệm chạy trên Mac Apple Silicon với macOS 14 trở lên. Mở tệp DMG, kéo **Teleportation Cam** vào **Applications**, sau đó mở ứng dụng và cấp quyền Camera khi được hỏi.
 
 Để đối chiếu tệp tải về, tải thêm `SHA256SUMS-macOS.txt` từ trang phát hành, đặt cạnh tệp DMG rồi chạy `shasum -a 256 -c SHA256SUMS-macOS.txt` trong Terminal. Gói thử nghiệm dùng chữ ký ad hoc và chưa được Apple notarize.
 
-Để gửi hiệu ứng vào cuộc gọi, cài [OBS Studio 30 trở lên](https://obsproject.com/download). Trong OBS, bật **Start Virtual Camera**, cấp quyền cho tiện ích camera của OBS theo yêu cầu của macOS, rồi dừng camera ảo và thoát OBS. Trong AnimeCam FX, bật webcam, bấm **Bật camera ảo** và chọn **OBS Virtual Camera** trong ứng dụng gọi.
+Để gửi hiệu ứng vào cuộc gọi, cài [OBS Studio 30 trở lên](https://obsproject.com/download). Trong OBS, bật **Start Virtual Camera**, cấp quyền cho tiện ích camera của OBS theo yêu cầu của macOS, rồi dừng camera ảo và thoát OBS. Trong Teleportation Cam, bật webcam, bấm **Bật camera ảo** và chọn **OBS Virtual Camera** trong ứng dụng gọi.
 
 Mac dùng AVFoundation để liệt kê và kết nối lại webcam theo thiết bị đã chọn. Phím F8/F9/F10 dùng trong cửa sổ ứng dụng. Phím tắt toàn hệ thống, tùy chọn khởi động cùng Windows và camera ảo Teleportation Cam tích hợp có trên bản Windows.
 
 ## Dùng trong cuộc gọi
 
-Trên Windows 11 x64, giữ mục **Camera ảo Teleportation Cam** trong bộ cài và chấp nhận yêu cầu quyền quản trị của Windows. Mở AnimeCam FX, bấm **Bật camera ảo**, rồi chọn **Teleportation Cam (Windows Virtual Camera)** trong danh sách camera của ứng dụng gọi video.
+Trên Windows 11 x64, giữ mục **Camera ảo Teleportation Cam** trong bộ cài và chấp nhận yêu cầu quyền quản trị của Windows. Mở Teleportation Cam, bấm **Bật camera ảo**, rồi chọn **Teleportation Cam (Windows Virtual Camera)** trong danh sách camera của ứng dụng gọi video.
 
-- Camera ảo xuất video 720p với tối đa 30 khung hình/giây. Khi phần mềm gọi bắt đầu lấy hình, AnimeCam tự bật webcam ở chế độ dùng chung. Webcam do cuộc gọi bật sẽ tự dừng khi không còn ứng dụng nào lấy hình. Webcam bật thủ công tiếp tục chạy đến khi bạn dừng.
-- Muốn camera ảo sẵn sàng ngay sau khi mở AnimeCam, bật **Cài đặt → Sẵn sàng khi mở ứng dụng**. Có thể dùng cùng **Khởi động cùng Windows** để chạy trong khay hệ thống. Chọn **Thoát** sẽ gỡ camera ảo khỏi danh sách thiết bị của phiên hiện tại.
+- Camera ảo xuất video 720p với tối đa 30 khung hình/giây. Khi phần mềm gọi bắt đầu lấy hình, Teleportation Cam tự bật webcam ở chế độ dùng chung. Webcam do cuộc gọi bật sẽ tự dừng khi không còn ứng dụng nào lấy hình. Webcam bật thủ công tiếp tục chạy đến khi bạn dừng.
+- Muốn camera ảo sẵn sàng ngay sau khi mở Teleportation Cam, bật **Cài đặt → Sẵn sàng khi mở ứng dụng**. Có thể dùng cùng **Khởi động cùng Windows** để chạy trong khay hệ thống. Chọn **Thoát** sẽ gỡ camera ảo khỏi danh sách thiết bị của phiên hiện tại.
 - Trên Windows 10 hoặc khi dùng chế độ **Tương thích**, chọn **Cài đặt → OBS Virtual Camera** rồi dùng camera ảo của [OBS Studio](https://obsproject.com/).
-- Để gỡ phần đăng ký camera Windows, vào **Ứng dụng đã cài đặt** và gỡ **Teleportation Cam - Windows Virtual Camera**. Thành phần này được cài cho máy, còn AnimeCam FX được cài riêng theo tài khoản.
+- Để gỡ phần đăng ký camera Windows, vào **Ứng dụng đã cài đặt** và gỡ **Teleportation Cam - Windows Virtual Camera**. Thành phần này được cài cho máy, còn Teleportation Cam được cài riêng theo tài khoản.
 
 ## Điều khiển hiệu ứng
 
@@ -79,7 +82,7 @@ Tính năng nhớ nền cần webcam có định danh ổn định trên macOS h
 | F8 | Hiện ngay, bỏ qua hiệu ứng và âm thanh |
 | Ctrl+B | Chụp nền thủ công sau 3 giây |
 
-Các phím trên dùng khi cửa sổ AnimeCam đang được chọn. Để điều khiển khi đang ở ứng dụng khác, vào **Cài đặt → Phím tắt ngoài ứng dụng** và chọn một tổ hợp. Ví dụ, chọn **Ctrl+Shift** để dùng **Ctrl+Shift+F8/F9/F10** khi camera đang chạy. Nếu Windows báo một phím bị trùng, chọn tổ hợp khác.
+Các phím trên dùng khi cửa sổ Teleportation Cam đang được chọn. Để điều khiển khi đang ở ứng dụng khác, vào **Cài đặt → Phím tắt ngoài ứng dụng** và chọn một tổ hợp. Ví dụ, chọn **Ctrl+Shift** để dùng **Ctrl+Shift+F8/F9/F10** khi camera đang chạy. Nếu Windows báo một phím bị trùng, chọn tổ hợp khác.
 
 Khi ẩn hoàn toàn, camera ảo chỉ gửi hình tạo từ ảnh nền hoặc đoạn nền đã duyệt. Âm thanh hiệu ứng phát trên máy. Muốn người trong cuộc gọi nghe tiếng hiệu ứng, cần chia sẻ âm thanh máy hoặc dùng thiết bị âm thanh ảo.
 
@@ -127,7 +130,7 @@ Trên Mac Apple Silicon, dùng Python 3.12 arm64 và Xcode Command Line Tools. C
 .\artifacts\native\verify_windows_virtual_camera.exe --registered
 ```
 
-Bộ cài được tạo trong `dist/`. Payload gồm EXE, thư viện, mô hình và tài nguyên cần thiết. Bộ cài trên GitHub có tên `TeleportationCam-Setup-<phiên-bản>.exe`, tương ứng với tệp `AnimeCamFX-Setup-<phiên-bản>.exe` do script tạo.
+Bộ cài được tạo trong `dist/`. Payload gồm EXE, thư viện, mô hình và tài nguyên cần thiết. Tên bộ cài là `TeleportationCam-Setup-<phiên-bản>.exe`.
 
 Hai lệnh kiểm tra camera ảo dùng hình tổng hợp, không mở webcam vật lý. Lệnh có `--registered` kiểm tra thiết bị qua Windows Camera Frame Server và cần thành phần camera Windows đã được cài.
 
@@ -154,4 +157,8 @@ Kết quả và giới hạn kiểm tra: [docs/VALIDATION.md](docs/VALIDATION.md
 | `scripts/` | Thiết lập môi trường, chạy ứng dụng và đóng gói |
 | `installer/` | Cấu hình PyInstaller và bộ cài NSIS |
 
-Mã nguồn và thư viện phụ thuộc giữ điều khoản riêng; xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Âm thanh mặc định có thông tin nguồn tại `assets/sound-source.json`; có thể chọn tệp khác trong ứng dụng.
+## Giấy phép
+
+Mã nguồn do dự án Teleportation Cam viết được cấp phép theo [MIT](LICENSE). Bạn có thể sử dụng, sửa đổi và phân phối mã này, kể cả cho mục đích thương mại. Khi chia sẻ bản sao hoặc phần đáng kể của mã, hãy giữ nguyên thông báo bản quyền và giấy phép.
+
+Các thư viện, mô hình AI và [âm thanh mặc định](assets/sound-source.json) có điều khoản riêng. Nếu bạn phân phối bản đóng gói, hãy xem [thông tin về các thành phần bên thứ ba](THIRD_PARTY_NOTICES.md), đặc biệt là pyvirtualcam (GPLv2).

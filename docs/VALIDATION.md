@@ -1,3 +1,9 @@
+# Kiểm tra phiên bản 0.8.1
+
+- 129 kiểm thử đạt trên Windows, gồm kiểm tra tên cửa sổ, đọc tùy chọn từ phiên bản cũ và dùng lại thư mục ảnh nền đã lưu.
+- Đã chạy thử giao diện và nạp tài nguyên từ EXE mà không bật webcam. Đã đối chiếu tên sản phẩm, phiên bản và nội dung giấy phép trong bộ cài Windows.
+- Chưa thử nâng cấp trực tiếp trên máy đang cài AnimeCam FX hoặc thử cuộc gọi thực tế của phiên bản này.
+
 # Kiểm tra phiên bản 0.8.0
 
 - 127 kiểm thử đạt trên Windows. Hai đường xuất mô phỏng giữ nền cũ trong lúc ghi và xem lại. Sau khi xác nhận, cả hai nhận cùng đoạn nền ngay cả khi hình webcam trực tiếp thay đổi.
