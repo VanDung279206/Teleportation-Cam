@@ -3,6 +3,39 @@ from PySide6.QtWidgets import QApplication
 from animecam.ui import MainWindow, apply_theme
 
 
+def test_product_name_in_main_and_output_windows():
+    from animecam import __version__
+
+    app = QApplication.instance() or QApplication([])
+    apply_theme(app)
+    window = MainWindow(persist=False)
+    assert window.windowTitle() == f"Teleportation Cam {__version__}"
+    assert window.output_window.windowTitle() == "Teleportation Cam — Hình xuất sạch"
+    window.close()
+
+
+def test_upgrade_preserves_saved_preferences_and_backgrounds(tmp_path, monkeypatch):
+    from PySide6.QtCore import QSettings
+    import animecam.ui as ui
+
+    def settings(org, name):
+        return QSettings(str(tmp_path / f"{org}-{name}.ini"), QSettings.Format.IniFormat)
+
+    monkeypatch.setattr(ui, "QSettings", settings)
+    monkeypatch.setattr(ui.QStandardPaths, "writableLocation", lambda location: str(tmp_path))
+    legacy = settings("AnimeCamFX", "AnimeCamFX")
+    legacy.setValue("start_hidden", True)
+    current = ui.user_preferences()
+    assert current.value("start_hidden", type=bool)
+    current.setValue("start_hidden", False)
+    assert not ui.user_preferences().value("start_hidden", type=bool)
+    assert legacy.value("start_hidden", type=bool)
+    assert ui.background_directory() == tmp_path / "TeleportationCam" / "Teleportation Cam" / "backgrounds"
+    old_dir = tmp_path / "AnimeCamFX" / "AnimeCamFX" / "backgrounds"
+    old_dir.mkdir(parents=True)
+    assert ui.background_directory() == old_dir
+
+
 def test_controls_update_real_settings_and_camera_controls_are_guarded():
     app = QApplication.instance() or QApplication([])
     apply_theme(app)

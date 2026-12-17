@@ -1,11 +1,11 @@
-"""Launch AnimeCam FX. No model downloads, camera access or network at import."""
+"""Launch Teleportation Cam. No model downloads, camera access or network at import."""
 import argparse
 from pathlib import Path
 import sys
 
 
 def main():
-    parser = argparse.ArgumentParser(description="AnimeCam FX — offline anime webcam effects")
+    parser = argparse.ArgumentParser(description="Teleportation Cam — offline webcam effects")
     parser.add_argument("--ui-smoke", action="store_true", help="Open UI briefly without accessing webcam")
     parser.add_argument("--screenshot", type=Path, help="Save UI screenshot during --ui-smoke")
     parser.add_argument("--pipeline-smoke", action="store_true", help="Run real webcam/AI/output diagnostic without saving frames")

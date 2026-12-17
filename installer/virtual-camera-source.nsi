@@ -1,14 +1,19 @@
 Unicode true
 !include "LogicLib.nsh"
 
-Name "Teleportation Cam - Camera ao"
+Name "Teleportation Cam - Camera ảo"
+VIProductVersion "${APP_VERSION}.0"
+VIAddVersionKey "ProductName" "Teleportation Cam"
+VIAddVersionKey "FileDescription" "Camera ảo Teleportation Cam"
+VIAddVersionKey "FileVersion" "${APP_VERSION}"
+VIAddVersionKey "LegalCopyright" "Teleportation Cam"
 OutFile "${SOURCE_SETUP}"
 InstallDir "$PROGRAMFILES64\Teleportation Cam Source"
 RequestExecutionLevel admin
 SilentInstall silent
 ShowUninstDetails nevershow
-Icon "..\assets\animecam.ico"
-UninstallIcon "..\assets\animecam.ico"
+Icon "..\assets\teleportationcam.ico"
+UninstallIcon "..\assets\teleportationcam.ico"
 
 !define CLSID "{C0F2C86A-F627-46FA-AC07-232557069F69}"
 !define COMKEY "Software\Classes\CLSID\${CLSID}"
@@ -21,6 +26,8 @@ Section
   SetOutPath "$INSTDIR"
   ClearErrors
   File /oname=virtual_camera_source.dll "${SOURCE_DLL}"
+  IfErrors failed
+  File "..\LICENSE"
   IfErrors failed
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors failed
@@ -45,6 +52,7 @@ Section "Uninstall"
   ClearErrors
   Delete "$INSTDIR\virtual_camera_source.dll"
   IfErrors busy
+  Delete "$INSTDIR\LICENSE"
   DeleteRegKey HKLM "${COMKEY}"
   DeleteRegKey HKLM "${ARPKEY}"
   Delete "$INSTDIR\Uninstall.exe"

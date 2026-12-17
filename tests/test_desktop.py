@@ -58,9 +58,9 @@ def test_startup_uses_only_current_user_and_never_starts_the_camera():
 
 
 def test_startup_quotes_installed_executable_paths_with_spaces(monkeypatch):
-    monkeypatch.setattr(desktop.sys, "executable", r"C:\Program Files\AnimeCam FX\AnimeCamFX.exe")
+    monkeypatch.setattr(desktop.sys, "executable", r"C:\Program Files\Teleportation Cam\TeleportationCam.exe")
     monkeypatch.setattr(desktop.sys, "frozen", True, raising=False)
-    assert desktop.launch_command(["--tray"]) == '"C:\\Program Files\\AnimeCam FX\\AnimeCamFX.exe" --tray'
+    assert desktop.launch_command(["--tray"]) == '"C:\\Program Files\\Teleportation Cam\\TeleportationCam.exe" --tray'
 
 
 def test_idle_launch_and_removed_meeting_destinations():
@@ -75,7 +75,7 @@ def test_idle_launch_and_removed_meeting_destinations():
 
 def test_repeat_shortcut_click_is_forwarded_over_real_local_ipc():
     app = QApplication.instance() or QApplication([])
-    name = "AnimeCamFX-test-" + uuid.uuid4().hex
+    name = "TeleportationCam-test-" + uuid.uuid4().hex
     server = desktop.InstanceBroker(name)
     received = []
     server.received.connect(received.append)

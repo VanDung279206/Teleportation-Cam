@@ -6,6 +6,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import sys
 
+from animecam import APP_ID, APP_NAME, __version__
+
 
 def verify_runtime():
     """Exercise bundled models, sound files and macOS native imports without opening a webcam."""
@@ -41,7 +43,7 @@ def verify_runtime():
 
 
 def main(arguments=None, *, ui_smoke=False, screenshot=None):
-    parser = argparse.ArgumentParser(description="AnimeCam FX")
+    parser = argparse.ArgumentParser(description=APP_NAME)
     parser.add_argument("--tray", action="store_true")
     parser.add_argument("--start-camera", action="store_true")
     parser.add_argument("--start-virtual-camera", action="store_true")
@@ -59,19 +61,21 @@ def main(arguments=None, *, ui_smoke=False, screenshot=None):
     from animecam.desktop import InstanceBroker
 
     app = QApplication([sys.argv[0]])
-    app.setApplicationName("AnimeCamFX")
-    app.setOrganizationName("AnimeCamFX")
-    app.setWindowIcon(QIcon(str(resource_root() / "assets" / "animecam.ico")))
+    app.setApplicationName(APP_NAME)
+    app.setApplicationDisplayName(APP_NAME)
+    app.setApplicationVersion(__version__)
+    app.setOrganizationName(APP_ID)
+    app.setWindowIcon(QIcon(str(resource_root() / "assets" / "teleportationcam.ico")))
     if sys.platform == "win32":
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("AnimeCamFX.Desktop")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"{APP_ID}.Desktop")
     log_dir = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
     # Smoke tests write only into the workspace.
     if ui_smoke or args.runtime_smoke:
         log_dir = Path("artifacts")
     log_dir.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("MPLCONFIGDIR", str(log_dir / "matplotlib"))
-    handler = RotatingFileHandler(log_dir / "animecam.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+    handler = RotatingFileHandler(log_dir / "teleportationcam.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8")
     logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(name)s %(message)s")
     if args.runtime_smoke:
         return 0 if verify_runtime() else 1

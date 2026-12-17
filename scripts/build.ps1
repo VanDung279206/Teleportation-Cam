@@ -1,4 +1,4 @@
-param([string]$Name = "AnimeCamFX")
+param([string]$Name = "TeleportationCam")
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 if ($Name -notmatch '^[A-Za-z][A-Za-z0-9._-]{0,60}$') { throw "Invalid build name." }
@@ -17,7 +17,7 @@ if ($LASTEXITCODE -ne 0) { throw "Icon generation failed." }
 if ($LASTEXITCODE -ne 0) { throw "Models unavailable." }
 & $pythonExe -m pytest -q
 if ($LASTEXITCODE -ne 0) { throw "Tests failed; build stopped." }
-$env:ANIMECAM_BUILD_NAME = $Name
-& $pythonExe -m PyInstaller --noconfirm --clean installer\AnimeCamFX.spec
+$env:TELEPORTATIONCAM_BUILD_NAME = $Name
+& $pythonExe -m PyInstaller --noconfirm --clean installer\TeleportationCam.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
 Write-Host "Built: $buildTarget\$Name.exe. Distribute the entire $Name folder."

@@ -7,6 +7,7 @@ import sys
 import cv2
 import numpy as np
 
+from animecam import APP_NAME
 from animecam.config import resource_root
 
 
@@ -87,7 +88,7 @@ class SharedCamera:
         if result < 0:
             if sys.platform == "darwin":
                 if (result & 0xFFFFFFFF) == 0x80070005:
-                    raise RuntimeError("Cho phép AnimeCam FX dùng camera trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật.")
+                    raise RuntimeError(f"Cho phép {APP_NAME} dùng camera trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật.")
                 raise RuntimeError(f"Không mở được webcam qua AVFoundation (0x{result & 0xFFFFFFFF:08X}).")
             raise RuntimeError(
                 f"Không đọc được camera dùng chung (0x{result & 0xffffffff:08X}). "

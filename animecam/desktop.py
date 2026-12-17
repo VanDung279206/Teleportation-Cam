@@ -10,10 +10,11 @@ import sys
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
+from animecam import APP_NAME
 from animecam.config import resource_root
 
 STARTUP_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-STARTUP_NAME = "AnimeCamFX"
+STARTUP_NAME = APP_NAME
 
 
 def launch_command(arguments=()):
@@ -72,6 +73,7 @@ class InstanceBroker(QObject):
     def __init__(self, name=None, parent=None):
         super().__init__(parent)
         identity = f"{getpass.getuser()}|{Path.home()}".encode("utf-8")
+        # Keep the IPC identifier stable so two versions cannot open the same webcam.
         self.name = name or "AnimeCamFX-" + hashlib.sha256(identity).hexdigest()[:16]
         if sys.platform == "darwin":
             # A long TMPDIR plus the socket name can exceed sockaddr_un.sun_path.

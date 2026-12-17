@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from animecam.config import Settings, resource_root
-from animecam import __version__
+from animecam import APP_NAME, APP_ID, __version__
 from animecam.background_file import camera_background_path, read_background, write_background
 from animecam.pipeline import Pipeline
 from animecam.motion_ui import MotionDialog
@@ -142,7 +142,7 @@ class VideoView(QWidget):
 class OutputWindow(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle("AnimeCam FX — Hình xuất sạch")
+        self.setWindowTitle(f"{APP_NAME} — Hình xuất sạch")
         self.resize(960, 540)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -312,17 +312,36 @@ class ScanDialog(QDialog):
         self.view.clear()
 
 
+def user_preferences():
+    current = QSettings(APP_ID, APP_ID)
+    if not current.allKeys():
+        # Keep existing privacy settings, including start-hidden, on first upgrade.
+        legacy = QSettings("AnimeCamFX", "AnimeCamFX")
+        for key in legacy.allKeys():
+            current.setValue(key, legacy.value(key))
+    return current
+
+
+def background_directory():
+    root = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation)
+    if not root:
+        return None
+    current = Path(root) / APP_ID / APP_NAME / "backgrounds"
+    legacy = Path(root) / "AnimeCamFX" / "AnimeCamFX" / "backgrounds"
+    # Reuse saved backgrounds in place. Never duplicate a private image on upgrade.
+    return legacy if legacy.is_dir() and not current.exists() else current
+
+
 class MainWindow(QMainWindow):
     audio_error = Signal(str)
 
     def __init__(self, persist=True, desktop_mode=False):
         super().__init__()
-        self.setWindowTitle(f"AnimeCam FX {__version__}")
+        self.setWindowTitle(f"{APP_NAME} {__version__}")
         self.resize(1180, 740)
         self.setMinimumSize(1000, 680)
-        self.preferences = QSettings("AnimeCamFX", "AnimeCamFX") if persist else None
-        local_data = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
-        self._background_dir = Path(local_data) / "backgrounds" if persist and local_data else None
+        self.preferences = user_preferences() if persist else None
+        self._background_dir = background_directory() if persist else None
         self.settings = self._load()
         self.worker = None
         self._closing = False
@@ -772,10 +791,10 @@ class MainWindow(QMainWindow):
     def _setup_tray(self):
         if not self._desktop_mode or not QSystemTrayIcon.isSystemTrayAvailable():
             return
-        self.tray = QSystemTrayIcon(QIcon(str(resource_root() / "assets" / "animecam.ico")), self)
+        self.tray = QSystemTrayIcon(QIcon(str(resource_root() / "assets" / "teleportationcam.ico")), self)
         menu = QMenu(self)
         for title, callback in (
-            ("Mở AnimeCam FX", self.show_window),
+            (f"Mở {APP_NAME}", self.show_window),
             ("Bật camera và camera ảo", self.start_output),
             ("Dừng camera", self._stop_camera),
             ("Thoát ứng dụng", self.request_quit),
@@ -786,7 +805,7 @@ class MainWindow(QMainWindow):
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(lambda reason: self.show_window() if reason in (
             QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick) else None)
-        self.tray.setToolTip("AnimeCam FX • webcam đang tắt")
+        self.tray.setToolTip(f"{APP_NAME} • webcam đang tắt")
         self.tray.show()
         QApplication.instance().setQuitOnLastWindowClosed(False)
 
@@ -959,7 +978,7 @@ class MainWindow(QMainWindow):
             self.gesture_hint.show()
             self.teleport_button.setText("Dịch chuyển (F9)")
         if self.tray is not None:
-            self.tray.setToolTip("AnimeCam FX • webcam đang chạy" if running else "AnimeCam FX • webcam đang tắt")
+            self.tray.setToolTip(f"{APP_NAME} • webcam đang {'chạy' if running else 'tắt'}")
         self._sync_hotkeys(running)
 
     def _hotkey_preset_changed(self):
@@ -1144,7 +1163,7 @@ class MainWindow(QMainWindow):
             self._error(str(exc))
             return False
         if permission < 0:
-            self._error("Cho phép AnimeCam FX dùng camera trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật.")
+            self._error(f"Cho phép {APP_NAME} dùng camera trong Cài đặt hệ thống → Quyền riêng tư & Bảo mật.")
             return False
         return True
 
@@ -1388,7 +1407,7 @@ class MainWindow(QMainWindow):
 
     def _help(self):
         dialog = QMessageBox(self)
-        dialog.setWindowTitle("Trợ giúp — AnimeCam FX")
+        dialog.setWindowTitle(f"Trợ giúp — {APP_NAME}")
         dialog.setText("1. Bật camera, rời khung hình để tự chụp nền.\n\n"
             "2. Đưa hai ngón tay lên trán, giữ 0,5 giây để dịch chuyển. Hạ tay trước khi làm lại.\n\n"
             "F9: dịch chuyển · F10: khóa ẩn · F8: hiện ngay.\n\n"
@@ -1410,7 +1429,7 @@ class MainWindow(QMainWindow):
             self.output_window.hide()
             self.background_window.hide()
             if not self._tray_hint_shown:
-                self.tray.showMessage("AnimeCam FX vẫn đang chạy", "Bấm biểu tượng ở khay hệ thống để mở lại. Chọn Thoát để dừng camera.")
+                self.tray.showMessage(f"{APP_NAME} vẫn đang chạy", "Bấm biểu tượng ở khay hệ thống để mở lại. Chọn Thoát để dừng camera.")
                 self._tray_hint_shown = True
             event.ignore()
             return

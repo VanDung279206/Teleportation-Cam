@@ -18,14 +18,17 @@ xcrun clang++ -std=c++17 -arch arm64 -mmacosx-version-min=14.0 -dynamiclib -fobj
     -framework Foundation -framework AVFoundation -framework CoreMedia -framework CoreVideo \
     -o artifacts/native/macos_camera.dylib
 "$python_exe" -m animecam.models --download
-"$python_exe" -c 'from PIL import Image; Image.open("assets/animecam.png").save("artifacts/animecam.icns")'
+"$python_exe" -c 'from PIL import Image; Image.open("assets/teleportationcam.png").save("artifacts/teleportationcam.icns")'
 "$python_exe" -m pytest -q
-ANIMECAM_BUILD_NAME=AnimeCamFX "$python_exe" -m PyInstaller --noconfirm --clean installer/AnimeCamFX.spec
+TELEPORTATIONCAM_BUILD_NAME=TeleportationCam "$python_exe" -m PyInstaller --noconfirm --clean installer/TeleportationCam.spec
 
-app="dist/AnimeCam FX.app"
-exe="$app/Contents/MacOS/AnimeCamFX"
+app="dist/Teleportation Cam.app"
+exe="$app/Contents/MacOS/TeleportationCam"
 plist="$app/Contents/Info.plist"
+cmp LICENSE "$app/Contents/Resources/licenses/LICENSE"
 test "$(lipo -archs "$exe")" = arm64
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$plist")" = 'Teleportation Cam'
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plist")" = 'TeleportationCam'
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" = "$version"
 test "$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$plist")" = 14.0
 test -n "$(/usr/libexec/PlistBuddy -c 'Print NSCameraUsageDescription' "$plist")"
@@ -45,7 +48,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir "$scratch/payload" "$volume"
-ditto "$app" "$scratch/payload/AnimeCam FX.app"
+ditto "$app" "$scratch/payload/Teleportation Cam.app"
 ln -s /Applications "$scratch/payload/Applications"
 name="TeleportationCam-$version-macOS-arm64.dmg"
 hdiutil create -ov -volname 'Teleportation Cam' -fs HFS+ -format UDZO -srcfolder "$scratch/payload" "dist/$name"
@@ -53,7 +56,7 @@ hdiutil verify "dist/$name"
 hdiutil attach -readonly -nobrowse -mountpoint "$volume" "dist/$name"
 mounted=1
 test "$(readlink "$volume/Applications")" = /Applications
-codesign --verify --deep --strict "$volume/AnimeCam FX.app"
+codesign --verify --deep --strict "$volume/Teleportation Cam.app"
 hdiutil detach "$volume"
 mounted=0
 (cd dist && shasum -a 256 "$name" > SHA256SUMS-macOS.txt)

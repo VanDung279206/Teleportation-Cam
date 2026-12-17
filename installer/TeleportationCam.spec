@@ -7,17 +7,19 @@ from pathlib import Path
 from importlib.metadata import PackageNotFoundError, distribution
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+from animecam import APP_NAME, APP_ID, __version__
 
 root = Path(SPECPATH).parent
 mac = sys.platform == "darwin"
-name = os.environ.get("ANIMECAM_BUILD_NAME", "AnimeCamFX")
+name = os.environ.get("TELEPORTATIONCAM_BUILD_NAME", APP_ID)
 if not re.fullmatch(r"[A-Za-z][A-Za-z0-9._-]{0,60}", name):
     raise ValueError("Invalid build name")
 
 datas = [(str(root / "models"), "models")]
-for asset in ("animecam.ico", "goku-instant-transmission.mp3", "sound-source.json", "check.svg", "up.svg", "down.svg"):
+for asset in ("teleportationcam.ico", "goku-instant-transmission.mp3", "sound-source.json", "check.svg", "up.svg", "down.svg"):
     datas.append((str(root / "assets" / asset), "assets"))
-datas.append((str(root / "THIRD_PARTY_NOTICES.md"), "licenses"))
+for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+    datas.append((str(root / notice), "licenses"))
 # Keep dependency license texts, rather than shipping development documentation.
 for package in ("mediapipe", "opencv-contrib-python", "numpy", "PySide6-Essentials", "shiboken6",
                 "pyvirtualcam", "sounddevice", "soundfile", "matplotlib", "pillow", "contourpy",
@@ -51,24 +53,44 @@ a = Analysis(
 # plugin. The app has no video-file playback or recording feature.
 a.binaries = [entry for entry in a.binaries if not Path(entry[0]).name.lower().startswith("opencv_videoio_ffmpeg")]
 pyz = PYZ(a.pure)
+version_resource = None
+if sys.platform == "win32":
+    from PyInstaller.utils.win32 import versioninfo as vi
+
+    version_tuple = (*map(int, __version__.split(".")), 0)
+    version_resource = vi.VSVersionInfo(
+        ffi=vi.FixedFileInfo(filevers=version_tuple, prodvers=version_tuple, fileType=1),
+        kids=[
+            vi.StringFileInfo([vi.StringTable("040904B0", [
+                vi.StringStruct("ProductName", APP_NAME),
+                vi.StringStruct("FileDescription", APP_NAME),
+                vi.StringStruct("InternalName", APP_ID),
+                vi.StringStruct("OriginalFilename", APP_ID + ".exe"),
+                vi.StringStruct("FileVersion", __version__),
+                vi.StringStruct("ProductVersion", __version__),
+            ])]),
+            vi.VarFileInfo([vi.VarStruct("Translation", [1033, 1200])]),
+        ],
+    )
 exe = EXE(
     pyz, a.scripts, [], exclude_binaries=True, name=name,
     debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
     console=False, disable_windowed_traceback=False,
-    icon=None if mac else str(root / "assets" / "animecam.ico"),
+    icon=None if mac else str(root / "assets" / "teleportationcam.ico"),
     target_arch="arm64" if mac else None,
+    version=version_resource,
 )
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name=name)
 if mac:
-    from animecam import __version__
-
     app = BUNDLE(
-        coll, name="AnimeCam FX.app", icon=str(root / "artifacts" / "animecam.icns"),
+        coll, name=f"{APP_NAME}.app", icon=str(root / "artifacts" / "teleportationcam.icns"),
+        # Preserve the identity associated with existing macOS camera permissions.
         bundle_identifier="com.teleportationcam.animecamfx", version=__version__,
         info_plist={
-            "CFBundleDisplayName": "AnimeCam FX",
+            "CFBundleName": APP_NAME,
+            "CFBundleDisplayName": APP_NAME,
             "LSMinimumSystemVersion": "14.0",
-            "NSCameraUsageDescription": "AnimeCam FX cần webcam để tạo hiệu ứng dịch chuyển.",
+            "NSCameraUsageDescription": "Teleportation Cam cần webcam để tạo hiệu ứng dịch chuyển.",
             "NSCameraUseContinuityCameraDeviceType": True,
             "NSHighResolutionCapable": True,
         },
