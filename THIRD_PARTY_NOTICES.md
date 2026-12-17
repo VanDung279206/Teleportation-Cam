@@ -1,6 +1,8 @@
 # Third-party components
 
-AnimeCam FX's visual effects are generated procedurally; no anime images, logos or film clips are bundled.
+The MIT license in `LICENSE` covers the original Teleportation Cam code. Third-party libraries, models and audio retain their own terms. Distribution of the combined application may carry additional obligations, including those of pyvirtualcam under GPLv2.
+
+Teleportation Cam's visual effects are generated procedurally; no anime images, logos or film clips are bundled.
 Version 0.1.3 removes the previously generated sound and uses the short Goku Instant Transmission recording downloaded from https://soundsverse.com/dragon-ball-z/goku/goku-instant-transmission .
 The source publisher describes that download as free and royalty free. This records the publisher's statement, not an independent verification of ownership or a transfer of original franchise/audio rights. See assets/sound-source.json for the exact source, download URL and SHA256. No audio was extracted from the user's reference video. Review original rights before public redistribution; users can select a replacement audio file in the app.
 
