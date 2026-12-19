@@ -1,5 +1,11 @@
 # Các phiên bản
 
+## 0.9.0
+
+- Thêm **Tự khóa khi vắng người** với thời gian chờ 3, 5, 10 hoặc 30 giây. Mặc định tắt.
+- Hiện thời gian còn lại dưới khung xem trước và trong chú thích biểu tượng ứng dụng ở khay hệ thống.
+- Thêm lệnh **Khóa ẩn ngay** ở khay hệ thống. Tự khóa và khóa thủ công đều giữ hình nền hoặc ổ khóa cho đến khi bạn chủ động hiện lại trong phiên.
+
 ## 0.8.1
 
 - Thống nhất tên Teleportation Cam trên Windows và macOS, từ giao diện đến bộ cài và biểu tượng khởi động.

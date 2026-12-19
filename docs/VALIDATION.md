@@ -1,3 +1,9 @@
+# Kiểm tra phiên bản 0.9.0
+
+- 144 kiểm thử đạt trên Windows. Các phép thử dùng thời điểm chụp mô phỏng để kiểm tra bốn thời gian chờ, thay đổi cài đặt, mất kết nối, khung bị gián đoạn và chế độ tiết kiệm.
+- Kiểm tra hai đường xuất bằng ảnh mẫu. Khi hết giờ, lệnh hiện cùng khung hình bị chặn. Ảnh nền hoặc hình ổ khóa tiếp tục được gửi sau khi người quay lại và sau khi tắt tùy chọn. Lệnh hiện ở khung sau mở khóa.
+- Đã kiểm tra tùy chọn lưu qua lần mở ứng dụng tiếp theo, trạng thái đếm ngược và thao tác khóa từ khay. Chưa đo độ chính xác nhận diện người rời khung hình bằng webcam thật hoặc trong cuộc gọi.
+
 # Kiểm tra phiên bản 0.8.1
 
 - 129 kiểm thử đạt trên Windows, gồm kiểm tra tên cửa sổ, đọc tùy chọn từ phiên bản cũ và dùng lại thư mục ảnh nền đã lưu.

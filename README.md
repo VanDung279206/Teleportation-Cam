@@ -40,6 +40,18 @@ Muốn vào cuộc gọi khi đang ẩn, bật **Cài đặt → Ẩn ngay khi b
 
 **F10** khóa ẩn cho phiên camera hiện tại và tạm dừng cử chỉ. Khi chưa có nền, màn hình hiện biểu tượng ổ khóa. Bạn có thể chụp nền hoặc mở PNG trong lúc ẩn. Kiểm tra ảnh nền trước khi dùng vì ảnh này sẽ được gửi vào cuộc gọi. Nhấn **F8** để hiện ngay hoặc **F9** để hiện kèm hiệu ứng khi đã có nền và bật dịch chuyển.
 
+### Tự khóa khi vắng người
+
+Từ bản 0.9.0, mở **Cài đặt → Quyền riêng tư → Tự khóa khi vắng người** và chọn **3, 5, 10 hoặc 30 giây**. Tùy chọn mặc định tắt. Các bộ cài 0.8.1 ở trên chưa có tính năng này.
+
+Khi đang hiện hình, ứng dụng đếm ngược dưới khung xem trước nếu không phát hiện người. Có người quay lại trước khi hết giờ hoặc webcam bị ngắt thì ứng dụng hủy đếm. Trong lúc đếm, camera ảo vẫn truyền hình trực tiếp. Để khóa ngay, bấm **F10** hoặc chọn **Khóa ẩn ngay** từ biểu tượng khay hệ thống.
+
+Khi hết giờ, camera ảo chuyển sang nền hoặc hình ổ khóa. Quay lại trước webcam hay tắt bộ đếm đều giữ nguyên khóa. Dùng **F8** hoặc **F9** như trên để hiện lại. Khóa chỉ áp dụng cho phiên camera hiện tại. Bật thêm **Ẩn ngay khi bật camera** nếu muốn bắt đầu mọi phiên trong trạng thái ẩn.
+
+Tính năng này dựa vào nhận diện người, có thể bỏ sót hoặc nhận nhầm. Nếu có người khác vẫn trong khung hình, ứng dụng có thể tiếp tục truyền hình.
+
+### Ảnh nền
+
 Bật webcam rồi mở **Camera → Ảnh nền…** để xem ảnh nền gốc. Bấm **Lưu PNG…** để lưu ảnh nền đã chụp vào tệp bạn chọn. Lần sau, chọn **Mở PNG…**, xem trước và bấm **Dùng ảnh này**. Ảnh cần khớp kích thước khung hình. Dùng lại ảnh khi camera và góc đặt vẫn phù hợp.
 
 ### Nền động
