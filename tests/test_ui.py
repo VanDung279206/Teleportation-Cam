@@ -137,7 +137,7 @@ def test_output_starts_once_and_receives_processed_frames():
     packet = SimpleNamespace(frame=frame, output=frame, fps=30, inference_ms=1, latency_ms=2,
                              state="VISIBLE", gesture="Test", score=0, progress=0, background="Test",
                              background_ready=False, warning="", virtual=True, frames_sent=1, saved_background=None,
-                             reconnecting=False, privacy_locked=False, motion_active=False)
+                             reconnecting=False, privacy_locked=False, motion_active=False, away_remaining=None)
     window.worker = SimpleNamespace(command=commands.append, take_packet=lambda: packet)
     window.start_output()
     window.start_output()
@@ -149,6 +149,65 @@ def test_output_starts_once_and_receives_processed_frames():
     window.worker = None
     window.close()
     app.processEvents()
+
+
+def test_away_lock_preferences_are_live_and_persist_across_windows(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from PySide6.QtCore import QSettings
+    import animecam.ui as ui
+
+    app = QApplication.instance() or QApplication([])
+    store = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    monkeypatch.setattr(ui, "user_preferences", lambda: store)
+    monkeypatch.setattr(ui, "background_directory", lambda: tmp_path)
+    window = MainWindow()
+    changes = []
+    window.worker = SimpleNamespace(configure=lambda **kwargs: changes.append(kwargs))
+    try:
+        assert window.away_lock.currentText() == "Tắt"
+        window.away_lock.setCurrentIndex(window.away_lock.findData(5))
+        assert changes == [{"away_lock_seconds": 5}]
+        assert window.settings.away_lock_seconds == 5
+    finally:
+        window.worker = None
+        window.close()
+    reopened = MainWindow()
+    assert reopened.away_lock.currentText() == "5 giây"
+    reopened.close()
+    app.processEvents()
+
+
+def test_countdown_and_tray_lock_follow_camera_state():
+    from types import SimpleNamespace
+    import numpy as np
+    from animecam.pipeline import Packet
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(persist=False)
+    frame = np.zeros((120, 160, 3), np.uint8)
+    packet = Packet(frame, frame, 30, 1, 2, "VISIBLE", "", 0, 0, "", False, "", False, 0,
+                    away_remaining=3)
+    commands = []
+    assert not window.tray_lock.isEnabled()
+    window.worker = SimpleNamespace(take_packet=lambda: packet, command=commands.append)
+    try:
+        window._set_running(True)
+        window._poll()
+        assert window.state_label.text() == "Tự khóa ẩn sau 3 giây"
+        window.tray_lock.trigger()
+        assert commands == ["hide"]
+        packet.away_remaining = None
+        packet.privacy_locked = packet.away_locked = True
+        packet.state = "HIDDEN"
+        window._poll()
+        assert window.state_label.text() == "Đã tự khóa ẩn"
+        assert not window.tray_lock.isEnabled() and window.restore_button.isEnabled()
+        window._set_running(False)
+        assert window.state_label.text() == "Camera đang tắt"
+    finally:
+        window.worker = None
+        window.close()
+        app.processEvents()
 
 
 def test_start_hidden_and_locked_controls_follow_background_availability():

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QSpinBox, QVBoxLayout, QWidget, QTabWidget, QFileDialog, QSystemTrayIcon, QMenu, QToolTip, QRubberBand,
 )
 
-from animecam.config import Settings, resource_root
+from animecam.config import AWAY_LOCK_DELAYS, Settings, resource_root
 from animecam import APP_NAME, APP_ID, __version__
 from animecam.background_file import camera_background_path, read_background, write_background
 from animecam.pipeline import Pipeline
@@ -348,6 +348,8 @@ class MainWindow(QMainWindow):
         self._quitting = False
         self._desktop_mode = desktop_mode
         self.tray = None
+        self.tray_lock = QAction("Khóa ẩn ngay", self)
+        self.tray_lock.triggered.connect(lambda: self._command("hide"))
         self._tray_hint_shown = False
         self._virtual_requested = False
         self.windows_output = WindowsCameraOutput()
@@ -420,6 +422,8 @@ class MainWindow(QMainWindow):
             try:
                 for name, default in asdict(settings).items():
                     values[name] = self.preferences.value(name, default, type=type(default))
+                if values["away_lock_seconds"] not in AWAY_LOCK_DELAYS:
+                    values["away_lock_seconds"] = 0
                 settings = Settings(**values)
             except (TypeError, ValueError):
                 pass
@@ -686,6 +690,7 @@ class MainWindow(QMainWindow):
         self.virtual_label = label("Camera ảo đang tắt", "muted", True)
         vl.addWidget(self.virtual_label)
         desktop_card, dl = card("Cài đặt")
+        dl.setSpacing(10)
         dl.addWidget(label("Camera ảo", "section"))
         self.output_backend = QComboBox()
         if windows_camera_supported():
@@ -698,11 +703,26 @@ class MainWindow(QMainWindow):
         self.output_on_launch.setChecked(self.settings.virtual_on_launch)
         self.output_on_launch.toggled.connect(lambda enabled: self._change(virtual_on_launch=enabled))
         dl.addWidget(self.output_on_launch)
+        dl.addWidget(label("Quyền riêng tư", "section"))
         self.start_hidden = QCheckBox("Ẩn ngay khi bật camera")
         self.start_hidden.setChecked(self.settings.start_hidden)
         self.start_hidden.setToolTip("Áp dụng từ lần bật camera tiếp theo. Bấm F8 để hiện ngay.")
         self.start_hidden.toggled.connect(lambda enabled: self._change(start_hidden=enabled))
         dl.addWidget(self.start_hidden)
+        away_row = QHBoxLayout()
+        away_row.addWidget(label("Tự khóa khi vắng người"))
+        away_row.addStretch()
+        self.away_lock = QComboBox()
+        for delay in AWAY_LOCK_DELAYS:
+            self.away_lock.addItem(f"{delay} giây" if delay else "Tắt", delay)
+        self.away_lock.setCurrentIndex(self.away_lock.findData(self.settings.away_lock_seconds))
+        self.away_lock.setToolTip("Khóa ẩn khi khung hình trống liên tục. Bấm F8 để hiện lại.")
+        self.away_lock.currentIndexChanged.connect(
+            lambda: self._change(away_lock_seconds=self.away_lock.currentData())
+        )
+        away_row.addWidget(self.away_lock)
+        dl.addLayout(away_row)
+        dl.addWidget(label("Ứng dụng", "section"))
         self.startup = QCheckBox("Khởi động cùng Windows")
         self.startup.setToolTip("Chạy ở khay hệ thống, không tự bật camera")
         self.startup.setChecked(startup_enabled())
@@ -715,7 +735,7 @@ class MainWindow(QMainWindow):
         self.close_to_tray.setChecked(self.settings.close_to_tray)
         self.close_to_tray.toggled.connect(lambda v: self._change(close_to_tray=v))
         dl.addWidget(self.close_to_tray)
-        dl.addWidget(label("Camera vẫn chạy khi thu xuống khay. Bấm Thoát để dừng.", "muted", True))
+        dl.addWidget(label("Camera vẫn chạy khi thu xuống khay.", "muted", True))
         if self.hotkeys.supported:
             dl.addWidget(label("Phím tắt ngoài ứng dụng", "section"))
         self.hotkey_combo = QComboBox()
@@ -793,8 +813,10 @@ class MainWindow(QMainWindow):
             return
         self.tray = QSystemTrayIcon(QIcon(str(resource_root() / "assets" / "teleportationcam.ico")), self)
         menu = QMenu(self)
+        menu.addAction(f"Mở {APP_NAME}", self.show_window)
+        menu.addAction(self.tray_lock)
+        menu.addSeparator()
         for title, callback in (
-            (f"Mở {APP_NAME}", self.show_window),
             ("Bật camera và camera ảo", self.start_output),
             ("Dừng camera", self._stop_camera),
             ("Thoát ứng dụng", self.request_quit),
@@ -971,6 +993,7 @@ class MainWindow(QMainWindow):
         self.teleport_button.setEnabled(running)
         self.restore_button.setEnabled(running)
         self.hide_button.setEnabled(running)
+        self.tray_lock.setEnabled(running)
         self._sync_output_controls()
         self.camera_button.setText("Tắt camera" if running else "Bật camera")
         if not running:
@@ -1362,7 +1385,18 @@ class MainWindow(QMainWindow):
         self.metrics.setToolTip(f"AI {packet.inference_ms:.0f} ms · Độ trễ {packet.latency_ms:.0f} ms")
         state = {"VISIBLE": "Đang hiển thị", "DISAPPEARING": "Đang biến mất", "HIDDEN": "Đã ẩn", "APPEARING": "Đang xuất hiện"}.get(packet.state, packet.state)
         locked = packet.privacy_locked
-        self.state_label.setText("Đã khóa ẩn" if locked else state)
+        if locked:
+            state = "Đã tự khóa ẩn" if packet.away_locked else "Đã khóa ẩn"
+        elif packet.away_remaining is not None:
+            state = f"Tự khóa ẩn sau {packet.away_remaining} giây"
+        if packet.reconnecting:
+            state = "Đang kết nối lại webcam"
+        self.state_label.setText(state)
+        self.tray_lock.setEnabled(not locked and self.camera_button.isEnabled())
+        if self.tray is not None:
+            tooltip = f"{APP_NAME} • {state}"
+            if tooltip != self.tray.toolTip():
+                self.tray.setToolTip(tooltip)
         self.gesture_hint.setVisible(not locked)
         self.teleport_button.setText("Hiện lại (F9)" if locked else "Dịch chuyển (F9)")
         self.teleport_button.setEnabled(not locked or (packet.background_ready and self.settings.enabled))
