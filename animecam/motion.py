@@ -99,7 +99,7 @@ class RoomRecorder:
             return
         tracked = bool(observation.hands) or observation.face is not None
         # Check every incoming frame, including those between JPEG samples.
-        if not Background._auto_empty(mask, tracked):
+        if not Background.is_empty(mask, tracked):
             self._reset("Có người trong hình. Đang chờ phòng trống…")
             return
         if self._last is not None and not 0 < now - self._last <= 0.4:

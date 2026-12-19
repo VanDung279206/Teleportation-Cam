@@ -57,7 +57,7 @@ class Background:
         self.status = "Rời khung hình — sẽ chụp sau 3 giây"
 
     @staticmethod
-    def _auto_empty(mask, tracked_person):
+    def is_empty(mask, tracked_person):
         if tracked_person or not np.isfinite(mask).all():
             return False
         # Strict thresholds for unattended acquisition, unlike manual capture.
@@ -91,7 +91,7 @@ class Background:
             return
         if not self._auto_armed or self._capture_kind == "manual":
             return
-        if not fresh or not self._auto_empty(mask, tracked_person):
+        if not fresh or not self.is_empty(mask, tracked_person):
             self._reset_empty()
             if self._capture_kind == "auto":
                 self._due, self._sum, self._count, self._capture_kind = None, None, 0, None
@@ -135,7 +135,7 @@ class Background:
         if now < self._due:
             self.status = f"Rời khung hình — còn {self._due - now:.1f} giây"
             return False
-        invalid = (not self._auto_empty(mask, tracked_person) if self._capture_kind == "auto"
+        invalid = (not self.is_empty(mask, tracked_person) if self._capture_kind == "auto"
                    else tracked_person or not np.isfinite(mask).all() or float(np.mean(mask > 0.4)) > 0.025)
         if invalid:
             self._due, self._sum, self._count = None, None, 0

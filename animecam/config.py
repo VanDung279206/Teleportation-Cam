@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from pathlib import Path
 import sys
 
+AWAY_LOCK_DELAYS = (0, 3, 5, 10, 30)
+
 
 def resource_root() -> Path:
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
@@ -16,6 +18,7 @@ class Settings:
     virtual_backend: str = ""
     virtual_on_launch: bool = False
     start_hidden: bool = False
+    away_lock_seconds: int = 0
     width: int = 1280
     height: int = 720
     fps: int = 30
@@ -40,6 +43,8 @@ class Settings:
     debug: bool = False
 
     def __post_init__(self):
+        if self.away_lock_seconds not in AWAY_LOCK_DELAYS:
+            raise ValueError("Thời gian tự khóa ẩn không hợp lệ")
         if self.camera_mode not in ("shared", "compatibility"):
             raise ValueError("Chế độ camera không hợp lệ")
         if self.width < 160 or self.height < 120 or not 5 <= self.fps <= 60:
