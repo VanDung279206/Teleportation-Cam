@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QThread, Signal
 
+from animecam.away_lock import AwayLock
 from animecam.background import Background
 from animecam.background_file import camera_background_path, read_background
 from animecam.camera import Camera
@@ -48,6 +49,8 @@ class Packet:
     scan_preview: ScanPreview | None = None
     motion_progress: MotionProgress | None = None
     motion_active: bool = False
+    away_remaining: int | None = None
+    away_locked: bool = False
 
 
 def _privacy_frame(width, height):
@@ -273,6 +276,8 @@ class Pipeline(QThread):
             camera.open()
             background, effect, gate = Background(), self._effect_factory(), GestureGate()
             privacy_locked = settings.start_hidden
+            away = AwayLock()
+            away_locked = False
             placeholder = None
             if privacy_locked:
                 effect.hide(True)  # The privacy frame is available even before capture.
@@ -295,6 +300,7 @@ class Pipeline(QThread):
                 if self._stop.is_set():
                     break
                 if reconnecting:
+                    away.reset()
                     self._interrupt_acquisition()
                     self._sync_virtual(virtual, output_size, settings.fps)
                     if not waiting:
@@ -321,6 +327,7 @@ class Pipeline(QThread):
                                 "Đang chờ webcam", 0, 0, "Sẽ chụp lại nền sau khi kết nối.",
                                 False, "", virtual.active, virtual.frames_sent, reconnecting=True,
                                 privacy_locked=privacy_locked,
+                                away_locked=away_locked,
                             )
                     continue
                 if item is None:
@@ -337,6 +344,7 @@ class Pipeline(QThread):
                     source_size = (w, h)
                     self._prepare_background(background, source_size, settings.auto_background)
                 elif current_generation != generation or source_size != (w, h):
+                    away.reset()
                     self._interrupt_acquisition()
                     if settings.camera_mode != "shared":
                         raise RuntimeError("Webcam đã đổi độ phân giải. Hãy bật lại camera và chụp lại nền.")
@@ -411,13 +419,13 @@ class Pipeline(QThread):
                     previous_enabled = settings.enabled
                 status = gate.update(observation.score, now)
                 captured_background = False
+                person_detected = bool(observation.hands) or observation.face is not None
                 if self._recorder is not None:
                     self._recorder.update(frame, mask, observation, captured)
                 elif self._scan is not None:
                     if effect.state.value in ("VISIBLE", "HIDDEN"):
                         self._scan.update(frame, mask, observation, now)
                 elif not background_reset_pending:
-                    person_detected = bool(observation.hands) or observation.face is not None
                     background.update_auto(
                         frame, mask, now, person_detected,
                         enabled=settings.auto_background and effect.state.value not in ("DISAPPEARING", "APPEARING"),
@@ -428,6 +436,12 @@ class Pipeline(QThread):
                     gate.reset()
                     self.notice.emit("Đã chụp nền trống")
                 hide, commands = self._take_commands()
+                if privacy_locked or hide or effect.state.value != "VISIBLE":
+                    away.reset()
+                elif away.update(settings.away_lock_seconds, captured, mask, tracked=person_detected, fresh=mask_fresh):
+                    # Use the same priority as F10 before either virtual output is sent.
+                    hide = True
+                    away_locked = True
                 suppress_gesture = (captured_background or hide or self._scan is not None or scan_request is not None
                                     or self._recorder is not None or motion_request is not None)
                 if hide:
@@ -508,6 +522,10 @@ class Pipeline(QThread):
                     output = effect.render(frame, mask, saved, now, render_settings)
                 if settings.mirror:
                     output = cv2.flip(output, 1)
+                if effect.state.value != "VISIBLE":
+                    away.reset()
+                if not privacy_locked:
+                    away_locked = False
                 self._send_output(output, virtual)
                 # Debug overlays are preview-only, never sent to the virtual camera.
                 preview = output.copy()
@@ -536,6 +554,8 @@ class Pipeline(QThread):
                     scan_preview=self._scan.preview if self._scan is not None else None,
                     motion_progress=self._recorder.progress if self._recorder is not None else None,
                     motion_active=background.motion is not None,
+                    away_remaining=away.remaining,
+                    away_locked=away_locked,
                 )
                 with self._lock:
                     self._packet = packet

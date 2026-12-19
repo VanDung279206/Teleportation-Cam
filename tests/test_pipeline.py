@@ -346,6 +346,69 @@ def test_hide_wins_over_full_queue_and_debug_even_without_a_background(monkeypat
     np.testing.assert_array_equal(delivered[0], packet.frame)
 
 
+@pytest.mark.parametrize("with_background", [False, True])
+def test_away_lock_protects_both_outputs_until_explicit_return(monkeypatch, with_background):
+    _, delivered, holder = install_resources(monkeypatch, stop_after=10)
+    native, locks, countdown = [], [], []
+    room = np.full((120, 160, 3), 74, np.uint8)
+    locked = room if with_background else module._privacy_frame(160, 120)
+
+    def next_frame(camera, after):
+        if after:
+            packet = worker.take_packet()
+            countdown.append(packet.away_remaining)
+            locks.append(packet.away_locked)
+        if after == 6:
+            worker.command("restore")  # queued on the frame where the lock takes priority
+        if after == 7:
+            worker.configure(away_lock_seconds=0)
+        if after == 9:
+            worker.command("restore")
+        return after + 1, after / 2, np.full_like(room, 211 if after >= 7 else 121)
+
+    def track(tracker, *args):
+        return Observation(None, "", face=object() if len(delivered) >= 7 else None)
+
+    monkeypatch.setattr(module.Camera, "next_frame", next_frame)
+    monkeypatch.setattr(module.Tracker, "process", track)
+    settings = Settings(away_lock_seconds=3, auto_background=False, mirror=False, enabled=False,
+                        adapt_background_light=False, fps=60)
+    worker = module.Pipeline(settings, frame_sink=lambda image: native.append(image.copy()))
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    if with_background:
+        worker.command("use_background", room)
+    worker.run()
+    assert countdown == [3, 3, 2, 2, 1, 1, None, None, None]
+    assert locks == [False] * 6 + [True] * 3
+    for stream in (native, delivered):
+        assert len(stream) == 10
+        assert np.all(stream[5] == 121)
+        for image in stream[6:9]:
+            np.testing.assert_array_equal(image, locked)
+        assert np.all(stream[9] == 211)
+    packet = worker.take_packet()
+    assert not packet.privacy_locked and not packet.away_locked
+
+
+def test_reconnect_discards_partial_away_countdown(monkeypatch):
+    _, delivered, holder = install_resources(monkeypatch, stop_after=6)
+
+    def next_state(camera, after):
+        if len(delivered) == 3:
+            return None, (True, 0)
+        frame = np.full((120, 160, 3), 120, np.uint8)
+        return (after + 1, after, frame), (False, int(after >= 3))
+
+    monkeypatch.setattr(module.Camera, "next_frame_state", next_state)
+    worker = module.Pipeline(Settings(away_lock_seconds=3, auto_background=False, fps=60))
+    holder["worker"] = worker
+    worker.command("virtual_start")
+    worker.run()
+    packet = worker.take_packet()
+    assert len(delivered) == 6 and not packet.privacy_locked and packet.away_remaining == 2
+
+
 def test_locked_capture_stays_hidden_through_import_settings_and_gestures(monkeypatch):
     from types import SimpleNamespace
 
